@@ -601,7 +601,7 @@ metadata mirror (JSON with `tag_name`). It is independent of service profiles.
 
 ## Contributors
 
-Maintained by **dnvyrn** (`31705329+dnvyrn@users.noreply.github.com`), with Codex and Claude available as AI collaborators. Actual participation is recorded per commit. See [Contributors](https://github.com/cognelis/mongodb-cli/blob/main/CONTRIBUTORS.md) and the [commit policy](https://github.com/cognelis/mongodb-cli/blob/main/docs/commit-conventions.md).
+Maintained by **dnvyrn**, with Codex and Claude available as AI collaborators. Actual participation is recorded per commit. See [Contributors](https://github.com/cognelis/mongodb-cli/blob/main/CONTRIBUTORS.md) and the [commit policy](https://github.com/cognelis/mongodb-cli/blob/main/docs/commit-conventions.md).
 
 For the informational `package` and `skill` rows, `pass` means the inspection
 completed; the message states whether an update or reload is needed.

@@ -2,7 +2,7 @@
 
 ## 维护者
 
-- **dnvyrn** — <31705329+dnvyrn@users.noreply.github.com>，负责 `mongodb-cli` 的方向、审阅和发布。
+- **dnvyrn** — 负责 `mongodb-cli` 的方向、审阅和发布。
 
 ## AI 协作工具
 

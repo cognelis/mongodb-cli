@@ -26,7 +26,7 @@
 
 - Follow [docs/commit-conventions.md](docs/commit-conventions.md) and `.gitmessage`.
 - This project now permits commit bodies and actual-participant `Co-authored-by` trailers, superseding the old single-line/no-trailer rule. Keep titles without a scope.
-- Use `dnvyrn <31705329+dnvyrn@users.noreply.github.com>` for subsequent human-authored commits. Do not rewrite history.
+- Use the maintainer’s configured Git identity for subsequent human-authored commits. Do not rewrite history.
 - Credit Codex and/or Claude only when they actually participated. A completed RSI round must be verified and committed; do not infer push/tag/publish authorization from that.
 
 ## RSI release batching

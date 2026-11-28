@@ -3,8 +3,8 @@ members = ["crates/mongodb-client", "crates/mongodb-cli"]
 resolver = "2"
 
 [workspace.package]
-authors = ["dnvyrn <31705329+dnvyrn@users.noreply.github.com>"]
-version = "0.7.0"
+authors = ["dnvyrn"]
+version = "0.7.1"
 edition = "2024"
 license = "Apache-2.0"
 repository = "https://github.com/cognelis/mongodb-cli"

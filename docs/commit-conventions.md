@@ -26,7 +26,7 @@
 
 ## 身份与 AI 署名
 
-- 本项目后续提交的人类作者：`dnvyrn <31705329+dnvyrn@users.noreply.github.com>`。邮箱按维护者指定拼写保留，不自动改成 gmail.com。
+- 维护者使用本地 Git 配置的作者身份。
 - 不改写已有提交，也不通过 mailmap 将上游作者或其他真实贡献者冒认到维护者名下。
 - AI 作为协作者，不能替换人类 Author。仅在实际参与实现、测试或审阅的提交末尾添加相应 trailer。
 - 本项目约定：`Co-authored-by: Codex <noreply@openai.com>` 和 `Co-authored-by: Claude <noreply@anthropic.com>`。

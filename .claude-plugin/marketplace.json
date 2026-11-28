@@ -1,8 +1,7 @@
 {
   "name": "mongodb-cli",
   "owner": {
-    "name": "dnvyrn",
-    "email": "31705329+dnvyrn@users.noreply.github.com"
+    "name": "dnvyrn"
   },
   "metadata": {
     "description": "Rust MongoDB CLI skills for Claude Code",

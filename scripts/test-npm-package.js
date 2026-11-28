@@ -30,7 +30,11 @@ async function main() {
     delete cliEnv.MONGODB_URI;
     delete cliEnv.MONGODB_CLI_ACCESS;
     const npm = args => run(process.execPath, [process.env.npm_execpath, ...args], {cwd: source, env});
-    const packed = JSON.parse(npm(['pack', '--ignore-scripts', '--json', '--pack-destination', temporary]))[0];
+    const output = npm(['pack', '--ignore-scripts', '--json', '--pack-destination', temporary]);
+    // npm 11 returns an array and npm 12 returns an object keyed by package name.
+    const packages = Object.values(JSON.parse(output));
+    assert.equal(packages.length, 1, 'Expected npm pack to produce one package');
+    const [packed] = packages;
     assert.equal(packed.name, '@cognelis/mongodb-cli');
     assert.equal(packed.version, pkg.version);
     const allow = new Set(['package.json', 'README.md', 'LICENSE', 'install.js', 'check-release.js', 'bin/mongodb-cli.js']);

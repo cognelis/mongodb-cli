@@ -46,6 +46,10 @@ def build(target: str, output: Path) -> None:
     if (host_os, host_arch) != (expected_os, expected_arch):
         raise ValueError(f"{target} requires a matching native runner so the binary can be smoke-tested")
     command = ["cargo", "build", "--release", "--locked", "--target", target, "--message-format=json"]
+    # Rust panic locations can otherwise expose the build user's home and checkout.
+    prefixes = {Path.home(): "/build/home", Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")).resolve(): "/build/cargo", ROOT: "/build/src"}
+    remaps = [f"--remap-path-prefix={path}={label}" for path, label in sorted(prefixes.items(), key=lambda pair: len(str(pair[0])))]
+    command.extend(["--config", f"target.{target}.rustflags={json.dumps(remaps)}"])
     process = subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE, text=True)
     executable = None
     assert process.stdout is not None
@@ -55,6 +59,10 @@ def build(target: str, output: Path) -> None:
             executable = Path(event["executable"])
     if process.wait() != 0 or executable is None:
         raise RuntimeError(f"build failed for {target}")
+    binary = executable.read_bytes()
+    for path in prefixes:
+        if any(os.fsencode(str(path) + sep) in binary for sep in (os.sep, "/")):
+            raise ValueError("release executable contains a local build path")
     with tempfile.TemporaryDirectory(prefix="mongodb-release-smoke-") as temporary:
         environment = os.environ.copy()
         environment.pop("MONGODB_URI", None)
