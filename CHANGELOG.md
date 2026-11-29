@@ -5,10 +5,11 @@ User-visible changes are recorded here. Versions follow the project policy in
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-11-29
+
 ### Changed
 
 - Keep empty projected documents visible in terminal results, including mixed result sets.
-
 - Recognize Skill versions with inline YAML comments in local diagnostics and provide bilingual README guides.
 
 ## [0.7.1] - 2026-11-28
