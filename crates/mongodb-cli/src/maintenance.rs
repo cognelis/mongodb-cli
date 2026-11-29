@@ -171,7 +171,11 @@ pub(crate) fn skill_version(text: &str) -> Option<&str> {
             if found.is_some() {
                 return None;
             }
-            let value = value.trim();
+            let value = value
+                .split_once('#')
+                .filter(|(prefix, _)| prefix.ends_with([' ', '\t']))
+                .map_or(value, |(prefix, _)| prefix)
+                .trim();
             let value = match value.chars().next() {
                 Some(quote @ ('\'' | '"')) => value.strip_prefix(quote)?.strip_suffix(quote)?,
                 _ => value,
@@ -278,6 +282,15 @@ fn skill_check(roots: &[PathBuf], loaded: &str, bundled: &[(&str, &str)]) -> Val
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reads_a_skill_version_with_a_yaml_inline_comment() {
+        for value in ["1.2.3", "'1.2.3'", "\"1.2.3\""] {
+            let text = format!("---\nversion: {value}  # pinned locally\n---\n");
+            assert_eq!(skill_version(&text), Some("1.2.3"));
+        }
+        assert_eq!(skill_version("---\nversion: 1.2.3#invalid\n---"), None);
+    }
+
     #[test]
     fn release_versions_are_compared_numerically_and_only_provide_advice() {
         for (current, tag, expected) in [

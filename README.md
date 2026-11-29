@@ -1,21 +1,24 @@
 # mongodb-cli
 
+**English** · [简体中文](README.zh-CN.md)
+
 `mongodb-cli` is a Rust command-line client for repeatable MongoDB work in terminals, CI jobs, and JSON pipelines: queries, aggregations, exports, schema inspection, index management, and guarded writes. Named profiles keep deployments apart, and each carries its own access mode and safety settings, so a production profile can stay read-only while a test profile allows writes. Profiles are read-only by default.
 
-`mongodb-cli` is derived from the official [MongoDB MCP server](https://github.com/mongodb-js/mongodb-mcp-server) (`mongodb-mcp-server`). The MCP server does not support multiple profiles: its read-only mode and other safety settings apply to the whole server, so one server cannot keep a read-write test deployment next to a read-only production deployment. Its tools were therefore re-implemented by hand as this CLI, whose named profiles each carry their own connection, access mode, and safety settings.
+[Build and install](#build-and-install) · [Authenticate](#authenticate) · [Pages and limits](#pages-and-limits) · [Safety](#safety) · [Atlas tools](#atlas-tools) · [Agent skills](#agent-skills)
 
-The command surface covers all 53 tools of MongoDB MCP server 3.0.5, which ships in the MongoDB plugin (`mongodb@claude-plugins-official`, from [mongodb/agent-skills](https://github.com/mongodb/agent-skills)): its database tools, plus its Atlas, Atlas Local, and knowledge base tools, which are disabled by default (see [Atlas tools](#atlas-tools)). See the [tool mapping](#mongodb-mcp-server-mapping) for the command behind each tool and the deliberate differences.
+## Quick start
 
-The repository also ships nine Agent Skills and plugin manifests so Codex and Claude Code can drive the CLI without inventing commands or exposing connection strings (see [Agent skills](#agent-skills)). For general agent-led MongoDB work, use the official MongoDB plugin: these skills target CLI, shell, CI, and JSON automation work, and defer to the plugin's skills when the MongoDB MCP server is the active integration.
-
-## Build and install
-
-Install the prebuilt CLI through npm:
+Install with Node.js 18+. Enter the MongoDB connection string at the masked prompt. Keep the profile read-only to list the databases visible to your account.
 
 ```sh
 npm install -g @cognelis/mongodb-cli
-mongodb-cli version --output json
+mongodb-cli --version
+mongodb-cli init
+mongodb-cli doctor --output json
+mongodb-cli databases list
 ```
+
+## Build and install
 
 The npm installer verifies the matching release binary's SHA-256. macOS, Windows, and glibc-based Linux builds are provided for x64 and ARM64; see the [npm package requirements](build/npm/README.md). No Rust toolchain is required.
 
@@ -453,6 +456,12 @@ For Claude Code:
 ```
 
 ## MongoDB MCP server mapping
+
+`mongodb-cli` is derived from the official [MongoDB MCP server](https://github.com/mongodb-js/mongodb-mcp-server) (`mongodb-mcp-server`). The MCP server does not support multiple profiles: its read-only mode and other safety settings apply to the whole server, so one server cannot keep a read-write test deployment next to a read-only production deployment. Its tools were therefore re-implemented by hand as this CLI, whose named profiles each carry their own connection, access mode, and safety settings.
+
+The command surface covers all 53 tools of MongoDB MCP server 3.0.5, which ships in the MongoDB plugin (`mongodb@claude-plugins-official`, from [mongodb/agent-skills](https://github.com/mongodb/agent-skills)): its database tools, plus its Atlas, Atlas Local, and knowledge base tools, which are disabled by default (see [Atlas tools](#atlas-tools)). See the [tool mapping](#mongodb-mcp-server-mapping) for the command behind each tool and the deliberate differences.
+
+The repository also ships nine Agent Skills and plugin manifests so Codex and Claude Code can drive the CLI without inventing commands or exposing connection strings (see [Agent skills](#agent-skills)). For general agent-led MongoDB work, use the official MongoDB plugin: these skills target CLI, shell, CI, and JSON automation work, and defer to the plugin's skills when the MongoDB MCP server is the active integration.
 
 The command groups at a glance:
 

@@ -5,6 +5,10 @@ User-visible changes are recorded here. Versions follow the project policy in
 
 ## [Unreleased]
 
+### Changed
+
+- Recognize Skill versions with inline YAML comments in local diagnostics and provide bilingual README guides.
+
 ## [0.7.1] - 2026-11-28
 
 ### Changed

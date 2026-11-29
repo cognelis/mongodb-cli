@@ -312,3 +312,5 @@ Treat exit codes as follows:
 - `7`: an unsupported feature, such as search indexes on a deployment without search, or an oversized or incompatible response
 
 Before retaining query results or exports as a CI artifact, warn that documents can contain secrets or personal data. Do not print verbose output unless needed for diagnosis, and still verify that no connection string appears.
+
+When reviewing a customized Skill, distinguish its declared version from file alignment. A YAML comment after the version does not change that version. Check the file differences with `mongodb-cli skills status` before an intended refresh.

@@ -1,5 +1,7 @@
 # @cognelis/mongodb-cli
 
+[English guide](https://github.com/cognelis/mongodb-cli/blob/main/README.md) · [简体中文指南](https://github.com/cognelis/mongodb-cli/blob/main/README.zh-CN.md)
+
 MongoDB queries, aggregations, schema inspection, guarded writes, read-only
 profiles, connection diagnostics, and shell completion for terminals, scripts,
 and coding agents.

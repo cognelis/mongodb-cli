@@ -33,3 +33,7 @@
 
 - RSI rounds are Unreleased drafts unless the user asks to prepare a release batch. Validate and commit each round, but do not increment versions per round. This uses the unreleased-draft exception above.
 - At release preparation, consolidate the pending changes and choose one appropriate product increment. Do not rewrite published tags or releases.
+
+## Bilingual README
+
+Keep the English `README.md` and Simplified Chinese `README.zh-CN.md` linked to each other. Update both when installation, commands, or examples change.
