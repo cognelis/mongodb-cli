@@ -115,6 +115,8 @@ mongodb-cli --profile test --output json documents delete shop orders --filter '
 
 ### 终端与脚本输出
 
+空投影文档显示为 `(empty object)`，仍算一条已返回的记录。脚本请读取 JSON 数组与分页元数据。
+
 ```json
 {
   "schemaVersion": "1",

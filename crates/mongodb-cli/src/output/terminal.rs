@@ -139,7 +139,10 @@ impl<W: Write> Renderer<'_, W> {
             return self.line("(no rows)", indent);
         }
         // Rows with nested collections, such as documents with embedded arrays, get a section each.
-        if rows.iter().any(contains_collection) {
+        if rows
+            .iter()
+            .any(|row| contains_collection(row) || row.as_object().is_some_and(Map::is_empty))
+        {
             return self.records(rows, indent);
         }
         let columns = ordered_keys(
@@ -366,6 +369,14 @@ pub(super) fn safe_text(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn projected_empty_documents_remain_visible() {
+        let (text, _) = render("documents.find", &json!([{}, {}]), 80);
+        assert_eq!(text.matches("(empty object)").count(), 2);
+        let (text, _) = render("documents.find", &json!([{}, {"name": "example"}]), 80);
+        assert!(text.contains("(empty object)") && text.contains("example"));
+    }
 
     fn render(command: &str, data: &Value, width: usize) -> (String, bool) {
         let mut output = Vec::new();

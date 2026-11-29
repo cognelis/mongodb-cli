@@ -173,6 +173,8 @@ Filters, projections, sorts, updates, pipelines, and documents are Extended JSON
 
 ### Output
 
+A projected document with no returned fields appears as `(empty object)`. Count it as a returned document. Use the JSON data array and pagination metadata for automation.
+
 Successful JSON output has a stable versioned envelope. Documents use relaxed Extended JSON, as `mongosh` prints them:
 
 ```json

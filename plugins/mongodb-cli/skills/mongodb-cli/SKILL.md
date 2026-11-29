@@ -314,3 +314,5 @@ Treat exit codes as follows:
 Before retaining query results or exports as a CI artifact, warn that documents can contain secrets or personal data. Do not print verbose output unless needed for diagnosis, and still verify that no connection string appears.
 
 When reviewing a customized Skill, distinguish its declared version from file alignment. A YAML comment after the version does not change that version. Check the file differences with `mongodb-cli skills status` before an intended refresh.
+
+A projected document with no returned fields appears as `(empty object)`. Count it as a returned document. Use the JSON data array and pagination metadata for automation.
