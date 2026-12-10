@@ -8,15 +8,31 @@
 
 ## Quick start
 
-Install with Node.js 18+. Enter the MongoDB connection string at the masked prompt. Keep the profile read-only to list the databases visible to your account.
+Install with Node.js 18+.
 
 ```sh
 npm install -g @cognelis/mongodb-cli
 mongodb-cli --version
+```
+
+Before connecting, you can [generate an offline request plan](#offline-preview-and-file-output) without a profile or credentials.
+
+Enter the MongoDB connection string at the masked prompt. Keep the profile read-only to list the databases visible to your account.
+
+```sh
 mongodb-cli init
 mongodb-cli doctor --output json
 mongodb-cli databases list
 ```
+
+### Scripting quick reference
+
+| Command | Result to read |
+| --- | --- |
+| `mongodb-cli --version` | Bare package version. |
+| `mongodb-cli version --json` | Package version in `.data.version`. |
+| `mongodb-cli profile list --json`, `mongodb-cli config show --json` | An empty configuration returns `.data.current` as `null` and `.data.profiles` as `[]`. |
+| `mongodb-cli skills status --json` | Read `.data[].status` for each installation. A `missing` entry can accompany exit code 0 when inspection succeeds. |
 
 ## Build and install
 
@@ -111,7 +127,9 @@ Run the read-only diagnostic before automation or when a connection fails:
 mongodb-cli doctor --output json
 ```
 
-It checks the CLI version, connection configuration, credential availability, server connectivity (with the server version and topology), and authentication in order, and never emits the connection string. While Atlas tools are enabled, it adds the `atlas-credentials`, `atlas-token`, and `atlas-api` checks. A completed doctor run always writes its ordered `pass`/`fail`/`skipped` check array to stdout; an unhealthy result still exits with the matching nonzero code below, so scripts should capture stdout before testing the status.
+It checks the CLI version, connection configuration, credential availability, server connectivity (with the server version and topology), and authentication in order, and never emits the connection string. While Atlas tools are enabled, it adds the `atlas-credentials`, `atlas-token`, and `atlas-api` checks. A completed doctor run without `--out-file` writes its ordered `pass`/`fail`/`skipped` check array to stdout; an unhealthy result still exits with the matching nonzero code below, so scripts should capture stdout before testing the status.
+
+On a failed check, `doctor --no-update-check --json --out-file report.json` preserves the previous file and still prints the diagnostic report to stdout. Check the exit code and read the ordered checks in `.data`.
 
 ## Work with MongoDB
 
@@ -299,14 +317,22 @@ The setting is stored as `atlas_tools` in the config file and shown by `config s
 The `atlas` group covers the MongoDB MCP server's 22 Atlas tools: organizations, projects, clusters, the IP access list, database users, alerts, regions, sample data, and Atlas Stream Processing. It authenticates with an Atlas [service account](https://www.mongodb.com/docs/atlas/api/service-accounts-overview/) through the OAuth client-credentials flow; tokens live in memory for one command and are revoked when it ends.
 
 ```sh
+# Save credentials for a named profile using the masked prompt.
 mongodb-cli config set atlas-tools enabled
-# Store service-account credentials for a profile (masked prompt, verified before storing)
 mongodb-cli profile add atlas-admin --access read-write
 mongodb-cli --profile atlas-admin auth login --atlas
-# Or pipe the client ID and the client secret as two lines
-printf '%s\n%s\n' "$ATLAS_CLIENT_ID" "$ATLAS_CLIENT_SECRET" | mongodb-cli --profile atlas-admin auth login --atlas --credentials-stdin
 mongodb-cli --profile atlas-admin doctor --output json
 mongodb-cli --profile atlas-admin --output json atlas projects list
+```
+
+To save credentials for the same profile in CI, inject `MONGODB_ATLAS_CLIENT_ID` and `MONGODB_ATLAS_CLIENT_SECRET` and use stdin in place of the interactive login above. For a one-off CI query with Atlas tools enabled, the second example reads those variables directly.
+
+```sh
+printf '%s\n%s\n' "$MONGODB_ATLAS_CLIENT_ID" "$MONGODB_ATLAS_CLIENT_SECRET" | mongodb-cli --profile atlas-admin auth login --atlas --credentials-stdin
+```
+
+```sh
+mongodb-cli --output json atlas projects list
 ```
 
 - Credentials are stored in the [credential store](#credential-store) under the account `<profile>/atlas` as `{"clientId", "clientSecret"}`; `auth logout --atlas` removes them, and `profile remove` deletes them with the profile. A profile can hold a connection string, Atlas credentials, or both; `config show` reports `"atlas": true` for profiles with stored Atlas credentials. Both values are secrets: they are never accepted as flags or printed. `auth login --atlas --no-verify` stores them without requesting a token.
@@ -422,6 +448,36 @@ The executable embeds nine Agent Skills and installs them for Codex and Claude C
 | `mongodb-cli-qe-size-estimation` | Queryable Encryption storage and memory estimates |
 
 The eight `mongodb-cli-*` skills are adapted from MongoDB's [agent-skills](https://github.com/mongodb/agent-skills) (commit c370a63, Apache-2.0) and modified to drive the mongodb-cli executable instead of MCP tools; each keeps an attribution line and `license: Apache-2.0`, and their reference material is otherwise kept as published. Every skill defers to the official MongoDB plugin skill when the MongoDB MCP server is configured and the user did not ask for mongodb-cli; otherwise the core skill handles ordinary MongoDB data questions too.
+
+Read the bundled guide offline with `mongodb-cli skills show`.
+
+### Inspect Skill installations
+
+```sh
+mongodb-cli skills status --target codex --output json
+mongodb-cli skills status --target claude --output json
+```
+
+`--target all` is the default. This read-only, offline command inspects the same
+managed global installation locations as `skills install`, honoring
+`CLAUDE_CONFIG_DIR`, and works without valid connection configuration. It does
+not call the service, open the credential store, create directories, or change
+files. MongoDB reports each of its nine Skills separately.
+
+Each result includes `bundledVersion`, `installedVersion` (null when unknown),
+`changedFiles`, `missingFiles`, and `unreadableFiles`. Status is `current` when
+all managed bytes match, `missing` when SKILL.md is absent, `unreadable` when a
+managed path cannot be read as a regular file, and `different` for other changes
+or missing references. Even same-version edits are detected. Unmanaged files
+are outside this comparison and remain untouched.
+
+Exit 0 means inspection completed; scripts must inspect the result statuses.
+Review local customizations before an intended `skills install`, verify status
+again afterward, then reload the agent context. File alignment does not prove
+that the running agent loaded the new Skill. Doctor remains the connection and
+version overview; this command provides per-file installation detail.
+
+### Install for your agent
 
 ```sh
 # Install for both Codex and Claude Code (default)
@@ -617,32 +673,6 @@ Maintained by **dnvyrn**, with Codex and Claude available as AI collaborators. A
 For the informational `package` and `skill` rows, `pass` means the inspection
 completed; the message states whether an update or reload is needed.
 
-## Inspect Skill installations
-
-```sh
-mongodb-cli skills status --target codex --output json
-mongodb-cli skills status --target claude --output json
-```
-
-`--target all` is the default. This read-only, offline command inspects the same
-managed global installation locations as `skills install`, honoring
-`CLAUDE_CONFIG_DIR`, and works without valid connection configuration. It does
-not call the service, open the credential store, create directories, or change
-files. MongoDB reports each of its nine Skills separately.
-
-Each result includes `bundledVersion`, `installedVersion` (null when unknown),
-`changedFiles`, `missingFiles`, and `unreadableFiles`. Status is `current` when
-all managed bytes match, `missing` when SKILL.md is absent, `unreadable` when a
-managed path cannot be read as a regular file, and `different` for other changes
-or missing references. Even same-version edits are detected. Unmanaged files
-are outside this comparison and remain untouched.
-
-Exit 0 means inspection completed; scripts must inspect the result statuses.
-Review local customizations before an intended `skills install`, verify status
-again afterward, then reload the agent context. File alignment does not prove
-that the running agent loaded the new Skill. Doctor remains the connection and
-version overview; this command provides per-file installation detail.
-
 ## review document write intent offline
 
 ```sh
@@ -757,3 +787,19 @@ unchecked. `emptyFilter` identifies a literal empty filter, not an estimate of
 how many documents match. Query operator/server validity is not checked locally.
 After normal environment selection and doctor preflight, remove `--dry-run` to
 perform the authorized read. Explain/export still do not support dry-run.
+
+## Offline preview and file output
+
+Preview the request offline.
+
+```sh
+mongodb-cli --dry-run documents find app events --limit 20 --out-file plan.json
+```
+
+With a configured connection, run the query and save its result.
+
+```sh
+mongodb-cli documents find app events --limit 20 --out-file result.json
+```
+
+For Tab completion, see [Shell completion](#shell-completion).

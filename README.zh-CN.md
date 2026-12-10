@@ -8,15 +8,31 @@
 
 ## 快速开始
 
-使用 Node.js 18+ 安装。在隐藏输入的提示中填写连接串，保留默认的只读模式。诊断通过后可列出当前账号有权查看的数据库。
+使用 Node.js 18+ 安装。
 
 ```sh
 npm install -g @cognelis/mongodb-cli
 mongodb-cli --version
+```
+
+连接前可以先[生成离线请求计划](#离线预览与文件导出)，无需配置 profile 或凭据。
+
+在隐藏输入的提示中填写连接串，保留默认的只读模式。诊断通过后可列出当前账号有权查看的数据库。
+
+```sh
 mongodb-cli init
 mongodb-cli doctor --output json
 mongodb-cli databases list
 ```
+
+### 脚本速查
+
+| 命令 | 脚本读取的结果 |
+| --- | --- |
+| `mongodb-cli --version` | 仅包版本号。 |
+| `mongodb-cli version --json` | 包版本号在 `.data.version`。 |
+| `mongodb-cli profile list --json`、`mongodb-cli config show --json` | 空配置的 `.data.current` 为 `null`，`.data.profiles` 为 `[]`。 |
+| `mongodb-cli skills status --json` | 逐项读取 `.data[].status`。检查成功返回 0，其中仍可有 `missing` 项。 |
 
 ## 安装
 
@@ -64,6 +80,8 @@ mongodb-cli doctor --output json
 ```
 
 `doctor` 依次检查版本、连接配置、凭据、服务器连通性、拓扑和认证。启用 Atlas 工具后还会检查 Atlas 凭据、令牌和 API。诊断失败时报告仍在 stdout；脚本需检查退出码，并查看哪些检查是 `fail` 或 `skipped`。
+
+检查失败时，`doctor --no-update-check --json --out-file report.json` 会保留原文件，诊断报告仍输出到 stdout。脚本应检查退出码，并读取 `.data` 中按顺序排列的检查项。
 
 ## 查询、导出与索引
 
@@ -254,14 +272,22 @@ mongodb-cli config set atlas-tools enabled   # 也可用 disabled 关闭
 Atlas 使用服务账号和 OAuth 客户端凭据，命令结束后撤销令牌。交互登录会隐藏凭据；CI 也可同时注入 `MONGODB_ATLAS_CLIENT_ID` 和 `MONGODB_ATLAS_CLIENT_SECRET`。
 
 ```sh
+# 通过隐藏输入的提示，为指定 profile 保存凭据。
 mongodb-cli config set atlas-tools enabled
-# 在掩码提示中输入服务账号凭据，验证后保存
 mongodb-cli profile add atlas-admin --access read-write
 mongodb-cli --profile atlas-admin auth login --atlas
-# 也可以通过标准输入分两行传入 client ID 和 secret
-printf '%s\n%s\n' "$ATLAS_CLIENT_ID" "$ATLAS_CLIENT_SECRET" | mongodb-cli --profile atlas-admin auth login --atlas --credentials-stdin
 mongodb-cli --profile atlas-admin doctor --output json
 mongodb-cli --profile atlas-admin --output json atlas projects list
+```
+
+CI 如需为同一个 profile 保存凭据，注入 `MONGODB_ATLAS_CLIENT_ID` 和 `MONGODB_ATLAS_CLIENT_SECRET`，用下面的 stdin 命令代替交互登录。如果只需执行一次查询，启用 Atlas 工具后，第二个示例可直接读取这两个环境变量。
+
+```sh
+printf '%s\n%s\n' "$MONGODB_ATLAS_CLIENT_ID" "$MONGODB_ATLAS_CLIENT_SECRET" | mongodb-cli --profile atlas-admin auth login --atlas --credentials-stdin
+```
+
+```sh
+mongodb-cli --output json atlas projects list
 ```
 
 可管理组织、项目、集群、IP 访问列表、数据库用户、告警、区域、示例数据及 Stream Processing。分页列表用 `--page`、`--limit` 和 `meta.nextPage`。凭据保存在 profile 的 Atlas 条目中，`auth logout --atlas` 可移除。
@@ -362,6 +388,19 @@ mongodb-cli --output json knowledge search "vector search pre-filters" --limit 3
 | `mongodb-cli-atlas-stream-processing` | Atlas Stream Processing 的工作区、连接和处理器 |
 | `mongodb-cli-qe-size-estimation` | 估算 Queryable Encryption 的存储和内存用量 |
 
+运行 `mongodb-cli skills show` 可离线阅读随包指南。
+
+### 检查 Skill 和版本
+
+```sh
+mongodb-cli skills status --target codex --output json
+mongodb-cli skills status --target claude --output json
+```
+
+`skills status` 离线核对受管文件，列出版本、改动、缺失和不可读文件。退出 0 表示检查完成，脚本仍需查看各项状态。更新后重新加载 Agent。`doctor` 的 `package`、`skill` 是信息项，可用 `--no-update-check` 跳过 GitHub 请求。`MONGODB_CLI_RELEASE_API` 可指定可信镜像，`MONGODB_CLI_SKILL` 表示已载入的 Skill 版本。
+
+### 安装到目标 Agent
+
 ```sh
 # 默认安装到 Codex 和 Claude Code
 mongodb-cli skills install
@@ -385,15 +424,6 @@ Claude Code：
 /plugin marketplace add /absolute/path/to/mongodb-cli
 /plugin install mongodb-cli@mongodb-cli
 ```
-
-### 检查 Skill 和版本
-
-```sh
-mongodb-cli skills status --target codex --output json
-mongodb-cli skills status --target claude --output json
-```
-
-`skills status` 离线核对受管文件，列出版本、改动、缺失和不可读文件。退出 0 表示检查完成，脚本仍需查看各项状态。更新后重新加载 Agent。`doctor` 的 `package`、`skill` 是信息项，可用 `--no-update-check` 跳过 GitHub 请求。`MONGODB_CLI_RELEASE_API` 可指定可信镜像，`MONGODB_CLI_SKILL` 表示已载入的 Skill 版本。
 
 ## Shell 补全
 
@@ -496,3 +526,19 @@ CLI 提供与 [MongoDB MCP server](https://github.com/mongodb-js/mongodb-mcp-ser
 CLI 使用官方 MongoDB Rust 驱动 3.x 和 rustls。端到端测试使用 MongoDB；Atlas 管理测试使用本地模拟服务。单主机 URI 未指定副本集等选项时使用直连；需要发现和故障转移时请设置 `replicaSet`。Search 功能依赖支持 Atlas Search 的部署，读取服务器日志需要相应权限。导出文件可能包含业务或个人数据。
 
 [变更记录](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md) · [发布指南](docs/releasing.md) · [贡献者](CONTRIBUTORS.md)
+
+## 离线预览与文件导出
+
+离线生成请求计划。
+
+```sh
+mongodb-cli --dry-run documents find app events --limit 20 --out-file plan.json
+```
+
+配置连接后，执行实际查询并保存结果。
+
+```sh
+mongodb-cli documents find app events --limit 20 --out-file result.json
+```
+
+Tab 补全配置见[Shell 补全](#shell-补全)。
