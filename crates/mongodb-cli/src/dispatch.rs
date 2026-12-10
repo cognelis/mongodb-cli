@@ -23,7 +23,7 @@ pub struct DispatchResult {
     pub data: Value,
     pub meta: Meta,
     pub failure_code: Option<ErrorCode>,
-    /// The command already wrote its output to stdout, as `documents export --out -` does.
+    /// The command has already streamed its result to stdout or the requested output file.
     pub emitted: bool,
 }
 
@@ -99,7 +99,10 @@ pub async fn run(cli: &Cli) -> Result<DispatchResult, AppError> {
         Command::Completion { shell } => {
             return Ok(local(
                 "completion",
-                Value::String(crate::completion::generate(*shell)),
+                Value::String(crate::completion::generate_for(
+                    *shell,
+                    cli.config_file.as_deref(),
+                )),
             ));
         }
         Command::Version => {
@@ -111,7 +114,12 @@ pub async fn run(cli: &Cli) -> Result<DispatchResult, AppError> {
         Command::Doctor { no_update_check } => {
             // Atlas checks follow the MongoDB checks only while Atlas tools are enabled.
             let report = run_doctor(cli).await;
-            let mut report = crate::atlas::doctor(cli, report, crate::gate::enabled()).await;
+            let mut report = crate::atlas::doctor(
+                cli,
+                report,
+                crate::gate::enabled(cli.config_file.as_deref()),
+            )
+            .await;
             if let Some(checks) = report.data.as_array_mut() {
                 checks.extend(
                     crate::maintenance::checks(
@@ -128,15 +136,28 @@ pub async fn run(cli: &Cli) -> Result<DispatchResult, AppError> {
         } => {
             return Ok(local(
                 "config.path",
-                json!({"path": config_path()?.to_string_lossy()}),
+                json!({"path": config_path(cli.config_file.as_deref())?.to_string_lossy()}),
             ));
         }
         Command::Init => {
-            let path = config_path()?;
+            let path = config_path(cli.config_file.as_deref())?;
             // Setup repairs a malformed config; until then the store follows the environment default.
+            let _config_lock = crate::onboarding::interactive_terminal()
+                .then(|| crate::config::lock_config(&path))
+                .transpose()
+                .map_err(AppError::config)?;
             let store = credential_store_for(&ConfigFile::load(&path).unwrap_or_default(), &path)?;
             return crate::onboarding::run_init(cli.profile.as_deref(), cli.timeout, &path, &store)
                 .await;
+        }
+        Command::Skills {
+            command: SkillsCommand::Show { name },
+        } => {
+            let (_, markdown) = crate::skill_install::bundled_skills()
+                .into_iter()
+                .find(|(skill, _)| skill == name)
+                .ok_or_else(|| AppError::validation(format!("Unknown bundled Skill: {name}")))?;
+            return Ok(local("skills.show", json!(markdown)));
         }
         Command::Skills {
             command: SkillsCommand::Status { target },
@@ -163,19 +184,117 @@ pub async fn run(cli: &Cli) -> Result<DispatchResult, AppError> {
         // These flags are only hidden while Atlas tools are disabled, so refuse them here.
         Command::Auth {
             command: AuthCommand::Login { atlas: true, .. } | AuthCommand::Logout { atlas: true },
-        } => crate::gate::require_enabled()?,
+        } => crate::gate::require_enabled(cli.config_file.as_deref())?,
         _ => {}
     }
-    let path = config_path()?;
+    let path = config_path(cli.config_file.as_deref())?;
+    let _config_lock = if matches!(
+        &cli.command,
+        Command::Config {
+            command: ConfigCommand::Use { .. } | ConfigCommand::Set { .. }
+        } | Command::Profile {
+            command: Some(
+                ProfileCommand::Add { .. }
+                    | ProfileCommand::Update { .. }
+                    | ProfileCommand::Remove { .. }
+                    | ProfileCommand::Use { .. }
+            )
+        } | Command::Auth {
+            command: AuthCommand::Login { .. } | AuthCommand::Logout { .. }
+        } | Command::Atlas {
+            command: crate::atlas::args::AtlasCommand::Clusters {
+                command: crate::atlas::args::ClustersCommand::Connect { .. }
+                    | crate::atlas::args::ClustersCommand::Disconnect { .. }
+            }
+        }
+    ) {
+        Some(crate::config::lock_config(&path).map_err(AppError::config)?)
+    } else {
+        None
+    };
     let mut config = ConfigFile::load(&path).map_err(AppError::config)?;
+    if matches!(
+        cli.command,
+        Command::Auth {
+            command: AuthCommand::Status
+        }
+    ) {
+        let target = config
+            .resolve_target(cli.profile.as_deref())
+            .map_err(AppError::config)?;
+        let source = if target.profile.is_some() {
+            "profile"
+        } else {
+            "environment"
+        };
+        return Ok(local(
+            "auth.status",
+            json!({"profile": target.profile, "credentialSource": source, "verified": false}),
+        ));
+    }
+    if let Command::Config {
+        command: ConfigCommand::Use { name },
+    } = &cli.command
+    {
+        config.use_profile(name).map_err(AppError::config)?;
+        config.save(&path).map_err(AppError::config)?;
+        return Ok(local(
+            "config.use",
+            json!({"current": name, "currentProfile": name}),
+        ));
+    }
+    if let Command::Config {
+        command:
+            ConfigCommand::Set {
+                setting: ConfigSetting::Language { value },
+                migrate,
+            },
+    } = &cli.command
+    {
+        if *migrate {
+            return Err(AppError::validation(
+                "--migrate applies only to credential-store",
+            ));
+        }
+        config.language = *value;
+        config.save(&path).map_err(AppError::config)?;
+        return Ok(local(
+            "config.set",
+            json!({"key": "language", "value": value}),
+        ));
+    }
+    if let Command::Config {
+        command:
+            ConfigCommand::Set {
+                setting: ConfigSetting::DefaultProfile { name },
+                migrate,
+            },
+    } = &cli.command
+    {
+        if *migrate {
+            return Err(AppError::validation(
+                "--migrate applies only to credential-store",
+            ));
+        }
+        config.use_profile(name).map_err(AppError::config)?;
+        config.save(&path).map_err(AppError::config)?;
+        return Ok(local(
+            "config.set",
+            json!({"key":"default-profile","value":name}),
+        ));
+    }
     let store = credential_store_for(&config, &path)?;
     match &cli.command {
         Command::Config {
+            command:
+                ConfigCommand::Set {
+                    setting: ConfigSetting::Language { .. } | ConfigSetting::DefaultProfile { .. },
+                    ..
+                },
+        } => unreachable!("language is handled before opening the credential store"),
+        Command::Config {
             command: ConfigCommand::Show,
-        } => Ok(local(
-            "config.show",
-            serde_json::to_value(&config).map_err(|error| AppError::config(error.to_string()))?,
-        )),
+        } => Ok(local("config.show", config_view(&config)?)),
         Command::Auth {
             command:
                 AuthCommand::Login {
@@ -202,14 +321,17 @@ pub async fn run(cli: &Cli) -> Result<DispatchResult, AppError> {
         Command::Auth {
             command: AuthCommand::Logout { atlas: false },
         } => logout(cli.profile.as_deref(), &mut config, &path, &store),
-        Command::Profile { command } => {
-            profile(command, cli.profile.as_deref(), &path, &mut config, &store)
-        }
+        Command::Profile { command } => profile(
+            command.as_ref().unwrap_or(&ProfileCommand::List),
+            cli.profile.as_deref(),
+            &path,
+            &mut config,
+            &store,
+        ),
         Command::Config {
             command:
                 ConfigCommand::Set {
-                    key: ConfigKey::AtlasTools,
-                    value,
+                    setting: ConfigSetting::AtlasTools { value },
                     migrate,
                 },
         } => {
@@ -218,20 +340,9 @@ pub async fn run(cli: &Cli) -> Result<DispatchResult, AppError> {
                     "--migrate applies only to credential-store",
                 ));
             }
-            config.atlas_tools = match value {
-                ConfigValue::Enabled => true,
-                ConfigValue::Disabled => false,
-                _ => {
-                    return Err(AppError::validation(
-                        "atlas-tools accepts enabled or disabled",
-                    ));
-                }
-            };
+            config.atlas_tools = matches!(value, AtlasToolsValue::Enabled);
             config.save(&path).map_err(AppError::config)?;
-            let mut result = local(
-                "config.set",
-                json!({"key": ConfigKey::AtlasTools, "value": value}),
-            );
+            let mut result = local("config.set", json!({"key": "atlas-tools", "value": value}));
             if config.atlas_tools_enabled() != Ok(config.atlas_tools) {
                 result.meta.warnings.push(format!(
                     "{} is set and takes precedence over this setting",
@@ -243,8 +354,7 @@ pub async fn run(cli: &Cli) -> Result<DispatchResult, AppError> {
         Command::Config {
             command:
                 ConfigCommand::Set {
-                    key: ConfigKey::CredentialStore,
-                    value,
+                    setting: ConfigSetting::CredentialStore { value },
                     migrate,
                 },
         } => set_credential_store(*value, *migrate, &mut config, &path),
@@ -284,7 +394,15 @@ async fn remote(
     store: &dyn CredentialStore,
 ) -> Result<DispatchResult, AppError> {
     // Inputs are validated before any connection, so malformed JSON never reaches a server.
-    let operation = Operation::parse(command)?;
+    let mut operation = Operation::parse(command)?;
+    if let Operation::DocumentsExport { out, .. } = &mut operation
+        && let Some(path) = &cli.out_file
+    {
+        if out.is_some() {
+            return Err(AppError::validation("choose either --out or --out-file"));
+        }
+        *out = Some(path.clone());
+    }
     let name = operation.name();
     let target = config
         .resolve_target(cli.profile.as_deref())
@@ -314,7 +432,7 @@ async fn remote(
         );
     }
     let auth_check = matches!(operation, Operation::AuthCheck);
-    let emitted = matches!(operation, Operation::DocumentsExport { out: None, .. });
+    let emitted = matches!(&operation, Operation::DocumentsExport { out, .. } if out.is_none() || cli.out_file.is_some());
     let (data, mut meta) = operation.execute(&client, &connection.settings).await?;
     if auth_check && access == Access::ReadOnly {
         meta.warnings.extend(doctor::read_only_role_warning(&data));
@@ -452,7 +570,7 @@ fn read_only_refusal(command: &str, profile: Option<&str>) -> AppError {
 async fn run_doctor(cli: &Cli) -> DispatchResult {
     let mut report = DoctorReport::new(env!("CARGO_PKG_VERSION"));
     let mut meta = Meta::default();
-    let loaded = config_path().and_then(|path| {
+    let loaded = config_path(cli.config_file.as_deref()).and_then(|path| {
         ConfigFile::load(&path)
             .map(|config| (config, path))
             .map_err(AppError::config)
@@ -476,17 +594,19 @@ async fn run_doctor(cli: &Cli) -> DispatchResult {
     meta.access = Some(target.access);
     meta.warnings.clone_from(&target.warnings);
     let access = target.access;
-    let source = match target
-        .profile
-        .as_deref()
-        .and_then(|name| config.profiles.get(name))
-    {
-        Some(profile) if profile.connection_in_config => {
+    let source = match target.profile.as_deref() {
+        Some(name)
+            if config
+                .profiles
+                .get(name)
+                .is_some_and(|p| p.connection_in_config) =>
+        {
             "the config file, as it holds no secret".to_owned()
         }
-        Some(_) => config
-            .credential_backend()
-            .map_or("the credential store", credential_store_label)
+        Some(name) => crate::credential_migration::RoutedStore::new(&config, &path)
+            .map_or("the credential store", |routes| {
+                credential_store_label(routes.backend(name))
+            })
             .to_owned(),
         None => URI_ENV.to_owned(),
     };
@@ -614,7 +734,7 @@ fn profile(
             let profile = config
                 .profiles
                 .get_mut(name)
-                .ok_or_else(|| AppError::validation(format!("profile '{name}' does not exist")))?;
+                .ok_or_else(|| AppError::config(format!("profile '{name}' does not exist")))?;
             let loosened = profile.loosened_by(&changes);
             if !loosened.is_empty() {
                 crate::onboarding::confirm_loosening(name, &loosened)?;
@@ -635,12 +755,7 @@ fn profile(
             Ok(result)
         }
         ProfileCommand::List => {
-            let profiles: Map<String, Value> = config
-                .profiles
-                .iter()
-                .map(|(name, profile)| (name.clone(), Value::Object(profile_fields(profile))))
-                .collect();
-            let mut result = local("profile.list", Value::Object(profiles));
+            let mut result = local("profile.list", profile_list(config));
             result.meta.profile.clone_from(&config.current_profile);
             Ok(result)
         }
@@ -663,7 +778,10 @@ fn profile(
         ProfileCommand::Use { name } => {
             config.use_profile(name).map_err(AppError::config)?;
             config.save(path).map_err(AppError::config)?;
-            Ok(local("profile.use", json!({"currentProfile": name})))
+            Ok(local(
+                "profile.use",
+                json!({"current": name, "currentProfile": name}),
+            ))
         }
         ProfileCommand::Remove { name } => {
             config
@@ -721,6 +839,23 @@ fn profile_description(text: &str) -> Result<String, AppError> {
 }
 
 /// The profile's name and every stored field; connection strings never live in a profile.
+fn profile_list(config: &ConfigFile) -> Value {
+    let profiles: Vec<_> = config
+        .profiles
+        .iter()
+        .map(|(name, profile)| profile_value(name, profile))
+        .collect();
+    json!({ "current": config.current_profile, "profiles": profiles })
+}
+
+fn config_view(config: &ConfigFile) -> Result<Value, AppError> {
+    let mut view = profile_list(config);
+    view["language"] = json!(config.language);
+    view["credentialStore"] = json!(config.credential_backend().map_err(AppError::config)?);
+    view["atlas_tools"] = json!(config.atlas_tools);
+    Ok(view)
+}
+
 fn profile_value(name: &str, profile: &ProfileConfig) -> Value {
     let mut fields = Map::new();
     fields.insert("name".into(), json!(name));
@@ -763,6 +898,7 @@ fn logout(
     if !config.profiles[&profile].connection_in_config {
         store.delete(&profile).map_err(AppError::config)?;
     }
+    config.credential_sources.remove(&profile);
     // Without a stored connection string the profile has no target.
     if let Some(saved) = config.profiles.get_mut(&profile) {
         saved.target = None;
@@ -780,84 +916,30 @@ pub(crate) fn credential_store_for(
     config: &ConfigFile,
     path: &Path,
 ) -> Result<Box<dyn CredentialStore>, AppError> {
-    let backend = config.credential_backend().map_err(AppError::config)?;
-    open_credential_store(backend, path).map_err(AppError::config)
+    crate::credential_migration::RoutedStore::new(config, path)
+        .map(|store| Box::new(store) as Box<dyn CredentialStore>)
+        .map_err(AppError::config)
 }
 
 /// Choose where credentials are kept and, with `migrate`, move the stored ones there.
 fn set_credential_store(
-    value: ConfigValue,
+    backend: CredentialBackend,
     migrate: bool,
     config: &mut ConfigFile,
     path: &Path,
 ) -> Result<DispatchResult, AppError> {
-    let backend = match value {
-        ConfigValue::Keychain => CredentialBackend::Keychain,
-        ConfigValue::Security => CredentialBackend::Security,
-        ConfigValue::File => CredentialBackend::File,
-        _ => {
-            return Err(AppError::validation(
-                "credential-store accepts keychain, security, or file",
-            ));
-        }
-    };
     let previous = config.credential_store.unwrap_or_default();
-    let next_store = open_credential_store(backend, path).map_err(AppError::config)?;
     if backend == CredentialBackend::File && previous != CredentialBackend::File {
         crate::onboarding::confirm_plaintext_store()?;
     }
-    // The keychain and `security` read and write the same login keychain entries.
-    let keychain = |backend| {
-        matches!(
-            backend,
-            CredentialBackend::Keychain | CredentialBackend::Security
-        )
-    };
-    let same_entries = backend == previous || (keychain(backend) && keychain(previous));
-    let mut warnings = Vec::new();
-    let mut migration = None;
+    let (migration, mut warnings) =
+        crate::credential_migration::change(config, path, backend, migrate, |source| {
+            open_credential_store(source, path)
+        })
+        .map_err(AppError::config)?;
+    let mut data = json!({"key":"credential-store","value":backend,"credentialStore":backend,"migrated":migration.moved+ migration.kept_in_config});
     if migrate {
-        // Shared entries read through `security` ask once per entry for good, where the keychain
-        // would ask again for every CLI build; so a move to `security` reads and removes through it.
-        let source = if same_entries && backend == CredentialBackend::Security {
-            backend
-        } else {
-            previous
-        };
-        let previous_store = open_credential_store(source, path).map_err(AppError::config)?;
-        let moved = config
-            .migrate_credentials(&previous_store, &next_store, same_entries)
-            .map_err(AppError::config)?;
-        migration = Some((moved, previous_store));
-    } else if !same_entries {
-        let stored = config
-            .profiles
-            .values()
-            .filter(|profile| {
-                (profile.target.is_some() && !profile.connection_in_config) || profile.atlas
-            })
-            .count();
-        if stored > 0 {
-            warnings.push(format!(
-                "{stored} profile(s) keep credentials in {}; run again with --migrate to move them, or run auth login again",
-                credential_store_label(previous)
-            ));
-        }
-    }
-    config.credential_store = Some(backend);
-    config.save(path).map_err(AppError::config)?;
-    let mut data = json!({"key": ConfigKey::CredentialStore, "value": value});
-    if let Some((moved, previous_store)) = migration {
-        // Only now that the config file points at the new store is the old copy removed.
-        for account in &moved.remove_from_previous {
-            if let Err(error) = previous_store.delete(account) {
-                warnings.push(format!(
-                    "could not remove '{account}' from {}: {error}",
-                    credential_store_label(previous)
-                ));
-            }
-        }
-        data["migration"] = serde_json::to_value(&moved).expect("migration counts serialize");
+        data["migration"] = serde_json::to_value(&migration).expect("migration counts serialize");
     }
     if backend == CredentialBackend::Security && previous == CredentialBackend::Keychain {
         warnings.push(
@@ -2051,6 +2133,7 @@ async fn export_to_file(
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
+    fs::create_dir_all(parent).map_err(|error| unwritable(path, error))?;
     let mut temporary =
         tempfile::NamedTempFile::new_in(parent).map_err(|error| unwritable(path, error))?;
     let mut file = io::BufWriter::new(temporary.as_file_mut());
@@ -2186,7 +2269,10 @@ fn local(command: &str, data: Value) -> DispatchResult {
     }
 }
 
-pub(crate) fn config_path() -> Result<PathBuf, AppError> {
+pub(crate) fn config_path(explicit: Option<&Path>) -> Result<PathBuf, AppError> {
+    if let Some(path) = explicit {
+        return Ok(path.to_owned());
+    }
     std::env::var_os("MONGODB_CLI_CONFIG")
         .map(PathBuf::from)
         .map(Ok)
@@ -2940,7 +3026,7 @@ mod tests {
     fn profile_flags_become_changes_and_empty_lists_clear() {
         let parsed = |arguments: &[&str]| {
             let Command::Profile {
-                command: ProfileCommand::Update { settings, .. },
+                command: Some(ProfileCommand::Update { settings, .. }),
             } = cli(&[&["profile", "update", "prod"][..], arguments].concat()).command
             else {
                 panic!("not a profile update");

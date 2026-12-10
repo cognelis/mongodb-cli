@@ -1634,12 +1634,13 @@ dependencies = [
 
 [[package]]
 name = "mongodb-cli"
-version = "0.7.2"
+version = "0.12.0"
 dependencies = [
  "assert_cmd",
  "atlas-local",
  "clap",
  "clap_complete",
+ "clap_lex",
  "cliclack",
  "console",
  "directories",
@@ -1647,6 +1648,8 @@ dependencies = [
  "mongodb-client",
  "predicates",
  "reqwest",
+ "ring",
+ "rustix",
  "secrecy",
  "serde",
  "serde_json",
@@ -1657,7 +1660,7 @@ dependencies = [
 
 [[package]]
 name = "mongodb-client"
-version = "0.7.2"
+version = "0.12.0"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.3.4",

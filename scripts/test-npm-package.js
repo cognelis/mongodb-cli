@@ -22,7 +22,7 @@ async function main() {
   const asset = installer.assetName();
   const releaseAsset = path.join(root, 'dist/artifacts', asset);
   const binary = process.env.MONGODB_CLI_TEST_BINARY || (fs.existsSync(releaseAsset) ? releaseAsset : path.join(root, 'target/release', process.platform === 'win32' ? 'mongodb-cli.exe' : 'mongodb-cli'));
-  assert.equal(run(binary, ['--version']).trim(), `mongodb-cli ${pkg.version}`);
+  assert.equal(run(binary, ['--version']).trim(), pkg.version);
   const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'mongodb-npm-pack-'));
   try {
     const env = {...process.env, npm_config_cache: path.join(temporary, 'cache')};
@@ -55,6 +55,8 @@ async function main() {
     assert.equal(value.data.version, pkg.version);
     assert.equal(value.schemaVersion, '1');
     cliEnv.CLAUDE_CONFIG_DIR = path.join(temporary, 'claude');
+    assert.equal(run(process.execPath, [launcher, 'skill', 'show'], {env: cliEnv}),
+      fs.readFileSync(path.join(root, 'plugins/mongodb-cli/skills/mongodb-cli/SKILL.md'), 'utf8'));
     const skills = JSON.parse(run(process.execPath, [launcher, 'skills', 'status', '--target', 'claude', '--output', 'json'], {env: cliEnv}));
     assert.equal(skills.command, 'skills.status');
     assert.ok(skills.data.length > 0);

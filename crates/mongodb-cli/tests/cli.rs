@@ -414,7 +414,7 @@ fn skill_install_default_installs_every_skill_for_codex_then_claude() {
                     "agent": agent,
                     "skill": skill,
                     "path": root.join(skill).display().to_string(),
-                    "status": "installed"
+                    "bundledVersion":env!("CARGO_PKG_VERSION"), "installedVersion":env!("CARGO_PKG_VERSION"), "status": "installed"
                 })
             })
         })
@@ -499,8 +499,8 @@ fn profiles_default_to_read_only_and_select_by_position_then_flag_then_default()
         assert_eq!(envelope(&output)["data"]["name"], expected);
     }
     let listed = envelope(&run(&["profile", "list"]));
-    assert_eq!(listed["data"]["prod"]["access"], "read-only");
-    assert_eq!(listed["data"]["test"]["access"], "read-write");
+    assert_eq!(listed["data"]["profiles"][0]["access"], "read-only");
+    assert_eq!(listed["data"]["profiles"][1]["access"], "read-write");
     assert_eq!(listed["meta"]["profile"], "test");
 
     let text = std::fs::read_to_string(&config).unwrap();
@@ -707,10 +707,10 @@ fn profile_descriptions_are_stored_listed_and_cleared_without_a_terminal() {
     assert!(run(&["profile", "add", "test"]).status.success());
     let listed = envelope(&run(&["profile", "list"]))["data"].clone();
     assert_eq!(
-        listed["prod-main"]["description"],
+        listed["profiles"][0]["description"],
         "Production orders cluster"
     );
-    assert!(listed["test"].get("description").is_none());
+    assert!(listed["profiles"][1].get("description").is_none());
 
     // A description changes no safety setting, so no terminal is needed.
     let output = run(&[
@@ -741,7 +741,10 @@ fn profile_descriptions_are_stored_listed_and_cleared_without_a_terminal() {
 fn credential_store_choice_and_secret_free_connection_strings() {
     let directory = tempfile::tempdir().unwrap();
     let config = directory.path().join("config.toml");
-    let credentials = directory.path().join("credentials.toml");
+    let credentials = mongodb_cli::config::FileStore::beside(&config)
+        .unwrap()
+        .path()
+        .to_owned();
     let run = |arguments: &[&str], input: Option<&str>| {
         let mut command = cli(&config);
         command
@@ -1189,7 +1192,7 @@ fn config_show_and_path_never_include_credentials() {
     assert!(output.status.success());
     assert_eq!(
         envelope(&output)["data"],
-        json!({"current_profile": "prod", "atlas_tools": false, "profiles": {"prod": {"access": "read-only", "target": "mongodb://db.example.com"}}})
+        json!({"language": "en", "current": "prod", "credentialStore":"keychain", "atlas_tools": false, "profiles": [{"name":"prod","access": "read-only", "target": "mongodb://db.example.com"}]})
     );
 
     std::fs::write(&config, "broken = [").unwrap();
@@ -1249,7 +1252,7 @@ fn over_cap_limits_unknown_profiles_and_profile_databases() {
 
     // Profiles name the database their connection string selects.
     assert_eq!(
-        envelope(&run(&["profile", "list"], None))["data"]["local"]["database"],
+        envelope(&run(&["profile", "list"], None))["data"]["profiles"][0]["database"],
         "shop"
     );
     assert_eq!(
@@ -1371,4 +1374,195 @@ fn read_filter_files_reject_ambiguous_or_invalid_inputs_before_connecting() {
             .code(2)
             .stdout("");
     }
+}
+
+#[test]
+fn zsh_profile_completion_reads_only_local_names() {
+    let directory = tempfile::tempdir().unwrap();
+    let config = directory.path().join("test.toml");
+    std::fs::write(
+        &config,
+        r#"[profiles.staging]
+access = "read-only"
+"#,
+    )
+    .unwrap();
+    Command::cargo_bin("mongodb-cli")
+        .unwrap()
+        .env("MONGODB_CLI_CONFIG", &config)
+        .arg("__complete-profiles")
+        .assert()
+        .success()
+        .stdout("staging\n")
+        .stderr("");
+    let script = mongodb_cli::completion::generate(Shell::Zsh);
+    assert!(
+        script
+            .lines()
+            .any(|line| line.contains("--profile=") && line.contains("_saved_profiles"))
+    );
+    assert!(!script.contains("__CLI_SAVED_PROFILE"));
+}
+
+#[test]
+fn completion_language_defaults_to_english_and_can_be_changed_offline() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("config.json");
+    let run = |args: &[&str]| {
+        let mut cmd = Command::cargo_bin("mongodb-cli").unwrap();
+        cmd.env("MONGODB_CLI_CONFIG", &config)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    for (language, label) in [
+        ("en", "Show command help"),
+        ("zh", "显示命令帮助"),
+        ("en", "Show command help"),
+    ] {
+        let result = run(&["completion", "zsh"]);
+        assert!(result.status.success());
+        assert!(
+            String::from_utf8(result.stdout)
+                .unwrap()
+                .contains(&format!("help:{label}"))
+        );
+        let next = if language == "en" { "zh" } else { "en" };
+        assert!(run(&["config", "set", "language", next]).status.success());
+        assert!(!run(&["config", "set", "language", "xx"]).status.success());
+    }
+}
+
+#[test]
+fn concurrent_writers_and_completion_use_the_explicit_config() {
+    let directory = tempfile::tempdir().unwrap();
+    let alternate = directory.path().join("chosen config.toml");
+    let fallback = directory.path().join("default.toml");
+    std::fs::write(
+        &alternate,
+        "language = \"zh\"\n[profiles._legacy]\naccess = \"read-only\"\n",
+    )
+    .unwrap();
+    let cli = || {
+        let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_mongodb-cli"));
+        cmd.env("MONGODB_CLI_CONFIG", &fallback)
+            .env("MONGODB_CLI_CREDENTIAL_STORE", "file");
+        cmd
+    };
+    let children: Vec<_> = (0..8)
+        .map(|i| {
+            cli()
+                .args(["profile", "add", &format!("qa.{i}"), "--config-file"])
+                .arg(&alternate)
+                .stdout(std::process::Stdio::null())
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    for mut child in children {
+        assert!(child.wait().unwrap().success());
+    }
+    let result = cli()
+        .arg("--config-file")
+        .arg(&alternate)
+        .args(["profile", "--json"])
+        .output()
+        .unwrap();
+    assert!(result.status.success());
+    let output: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(output["data"]["profiles"].as_array().unwrap().len(), 9);
+    assert_eq!(output["data"]["current"], Value::Null);
+    let profiles = cli()
+        .args(["__complete-profiles", "--config-file"])
+        .arg(&alternate)
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8(profiles.stdout).unwrap().lines().count(),
+        9
+    );
+    let language = cli()
+        .args(["__complete-language", "--config-file"])
+        .arg(&alternate)
+        .output()
+        .unwrap();
+    assert_eq!(language.stdout, b"zh\n");
+    assert!(!fallback.exists());
+}
+
+#[test]
+fn retained_sources_work_through_login_and_logout_after_switching_defaults() {
+    let directory = tempfile::tempdir().unwrap();
+    let config = directory.path().join("config.toml");
+    let credentials = mongodb_cli::config::FileStore::beside(&config)
+        .unwrap()
+        .path()
+        .to_owned();
+    let run = |arguments: &[&str], stdin: Option<&str>, initial: bool| {
+        let mut cmd = Command::cargo_bin("mongodb-cli").unwrap();
+        cmd.env("MONGODB_CLI_CONFIG", &config)
+            .env_remove("MONGODB_CLI_CREDENTIAL_STORE")
+            .env_remove("MONGODB_URI")
+            .args(arguments);
+        cmd.env("MONGODB_CLI_ATLAS_TOOLS", "enabled");
+        if initial {
+            cmd.env("MONGODB_CLI_CREDENTIAL_STORE", "file");
+        }
+        if let Some(lines) = stdin {
+            cmd.write_stdin(lines);
+        }
+        cmd.assert().success();
+    };
+    for name in ["one", "two"] {
+        run(&["profile", "add", name], None, true);
+        run(
+            &[
+                "--profile",
+                name,
+                "auth",
+                "login",
+                "--uri-stdin",
+                "--no-verify",
+            ],
+            Some("mongodb://test:fake-private-credential@localhost/test\n"),
+            true,
+        );
+    }
+    run(
+        &[
+            "--profile",
+            "one",
+            "auth",
+            "login",
+            "--atlas",
+            "--credentials-stdin",
+            "--no-verify",
+        ],
+        Some("fake-id\nfake-private-atlas\n"),
+        true,
+    );
+    run(
+        &["config", "set", "credential-store", "keychain"],
+        None,
+        false,
+    );
+    let settings = std::fs::read_to_string(&config).unwrap();
+    assert!(settings.contains("credential_sources") && !settings.contains("fake-private"));
+    run(&["--profile", "one", "auth", "logout"], None, false);
+    let saved = std::fs::read_to_string(&credentials)
+        .unwrap()
+        .parse::<toml::Table>()
+        .unwrap();
+    assert!(!saved.contains_key("one") && saved.contains_key("two"));
+    assert!(saved.contains_key("one/atlas"));
+    run(
+        &["--profile", "one", "auth", "logout", "--atlas"],
+        None,
+        false,
+    );
+    let saved = std::fs::read_to_string(&credentials)
+        .unwrap()
+        .parse::<toml::Table>()
+        .unwrap();
+    assert!(!saved.contains_key("one/atlas") && saved.contains_key("two"));
 }

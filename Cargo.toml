@@ -4,12 +4,14 @@ resolver = "2"
 
 [workspace.package]
 authors = ["dnvyrn"]
-version = "0.7.2"
+version = "0.12.0"
 edition = "2024"
 license = "Apache-2.0"
 repository = "https://github.com/cognelis/mongodb-cli"
 
 [workspace.dependencies]
+ring = "0.17"
+rustix = { version = "1", features = ["fs", "process"] }
 assert_cmd = "2"
 # The Docker layer of the MongoDB MCP server's Atlas Local tools; pinned to the same release.
 atlas-local = "=0.7.1"
@@ -17,6 +19,7 @@ base64 = "0.22"
 cliclack = "0.5.5"
 clap = { version = "4.5", features = ["derive", "env"] }
 clap_complete = "4.5"
+clap_lex = "1"
 console = "0.16"
 directories = "6"
 getrandom = "0.3"

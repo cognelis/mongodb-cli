@@ -1,10 +1,17 @@
 ---
-version: 0.7.2
+version: 0.12.0
 name: mongodb-cli
 description: Load this before running any mongodb-cli command - it holds the profile rules (test vs production), page caps, and output shapes that --help lacks. Covers MongoDB databases, collections, documents (count, find, aggregate, export), schemas, indexes, explain plans, and guarded writes. Use it for MongoDB data questions and scripts; when the MongoDB MCP server is configured, prefer its tools.
 ---
 
 # MongoDB CLI
+
+Read the bundled instructions offline with `mongodb-cli skill show`. Inspect standalone installations with `mongodb-cli skill status`; use `skill install` when a refresh is intended.
+
+
+For scripted profile selection, read `data.current` and match `data.profiles[].name` in `profile list --json`. An unset current profile requires an explicit selection when a command needs a connection.
+
+When working with `--config-file PATH`, use that same path for login, data operations, and logout. After moving the config or upgrading an old custom config that shared credentials, ask the user to run `auth login` for the affected profile and `auth login --atlas` for its Atlas account. Legacy shared entries are not proof of ownership.
 
 ## Choose the next step
 
@@ -14,6 +21,10 @@ description: Load this before running any mongodb-cli command - it holds the pro
 - **After an intended refresh:** run `skills status` again, then reload the agent context. `current` proves managed file contents match this CLI's bundle; it does not prove the agent has loaded them.
 
 `skills status` reports `current`, `different`, `missing` (no SKILL.md), or `unreadable`. It returns installed and bundled versions, paths, and relative file lists without printing file contents. Exit 0 means inspection completed, even if files differ; inspect `data[].status` for alignment.
+
+Repair an intended installation with `skills install --target codex` or `--target claude`, and check the same target again. The installer updates bundled files and preserves unrelated files. An unreadable managed path, symbolic link, or non-regular file needs the user's attention before a repair. The install receipt identifies the Skill, agent, path, bundled version, and installed version. A second identical installation reports `unchanged`.
+
+Changing the default credential store preserves existing account references. To move credentials, use `config set credential-store STORE --migrate` when the user requests it. Read `data.migrated` and `meta.warnings`, and repeat the same command if source cleanup is pending. Do not print or manually copy credential contents.
 
 ## Preview document operations before execution
 
@@ -51,7 +62,7 @@ Use the `mongodb-cli` binary for repeatable MongoDB operations in terminals and 
 3. Database and collection names are positional: `mongodb-cli --profile <profile> --output json documents find <db> <coll> --filter '<json>'`. A profile's `database` field is the database its connection string names.
 4. A page holds at most 100 documents, the profile's maxDocumentsPerQuery, and a larger `--limit` is refused. While `meta.hasMore` is true, repeat with `--offset <meta.nextOffset>`, or use `documents export` for every match.
 5. Keep the JSON envelope. With `--raw`, read stderr, where partial-result warnings go; never discard it with `2>/dev/null`.
-6. `config` has only `path`, `show`, and `set`.
+6. Use `config use NAME` to switch the current profile, or pass `--profile NAME` for just this command.
 
 ## Choose the integration
 
@@ -316,3 +327,7 @@ Before retaining query results or exports as a CI artifact, warn that documents 
 When reviewing a customized Skill, distinguish its declared version from file alignment. A YAML comment after the version does not change that version. Check the file differences with `mongodb-cli skills status` before an intended refresh.
 
 A projected document with no returned fields appears as `(empty object)`. Count it as a returned document. Use the JSON data array and pagination metadata for automation.
+
+Preview a data request locally with `mongodb-cli --dry-run documents find app events --limit 20`. Add `--out-file PATH` to save the plan or the live result. Use documents export app events --out-file events.json to stream all matching documents. A find exports its requested page.
+
+Completion descriptions default to English. Choose English or Chinese during `mongodb-cli init`, or run `mongodb-cli config set language zh` later. Use `en` to switch back and `mongodb-cli config show` to see the setting. The language applies to all profiles in this CLI.

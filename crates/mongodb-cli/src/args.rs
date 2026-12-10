@@ -3,6 +3,44 @@ use std::path::PathBuf;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde::{Deserialize, Serialize};
 
+/// Clap propagates global options down the command tree. Repetition across two
+/// different command levels must produce the same error as repetition at one level.
+pub fn validate_global_flags() -> Result<(), clap::Error> {
+    use clap::CommandFactory;
+    use std::collections::HashSet;
+
+    let command = Cli::command();
+    let mut seen = HashSet::new();
+    for argument in std::env::args_os().skip(1).take_while(|arg| arg != "--") {
+        let argument = argument.to_string_lossy();
+        let Some(option) = argument.strip_prefix("--") else {
+            continue;
+        };
+        let name = option.split('=').next().unwrap_or(option);
+        let Some(flag) = command.get_arguments().find(|flag| {
+            flag.is_global_set()
+                && (flag.get_long() == Some(name)
+                    || flag
+                        .get_all_aliases()
+                        .is_some_and(|aliases| aliases.contains(&name)))
+        }) else {
+            continue;
+        };
+        let canonical = if flag.get_long() == Some("json") {
+            "output"
+        } else {
+            flag.get_id().as_str()
+        };
+        if !seen.insert(canonical) {
+            return Err(clap::Error::raw(
+                clap::error::ErrorKind::ArgumentConflict,
+                format!("option '--{name}' conflicts with an earlier option"),
+            ));
+        }
+    }
+    Ok(())
+}
+
 #[derive(Clone, Debug, Parser)]
 #[command(
     name = "mongodb-cli",
@@ -11,16 +49,25 @@ use serde::{Deserialize, Serialize};
     after_help = "Coding agents: load the bundled mongodb-cli skill before the first command (install it with `mongodb-cli skills install`). Before data execution, run `mongodb-cli profile list` on its own first and use a production profile only when the user asks for production. Database and collection names are positional arguments. A page holds at most 100 documents by default; page with --offset, and with --raw read stderr, where partial-result warnings go."
 )]
 pub struct Cli {
+    /// Use a specific configuration file.
+    #[arg(long, global = true, value_name = "PATH", value_hint = clap::ValueHint::FilePath)]
+    pub config_file: Option<PathBuf>,
     /// Select a saved environment.
-    #[arg(long, global = true)]
+    #[arg(long, global = true, value_parser = clap::builder::NonEmptyStringValueParser::new())]
     pub profile: Option<String>,
     /// Select output format.
     ///
     /// Auto uses a human-readable display on a terminal and JSON when stdout is redirected.
     #[arg(long, global = true, value_enum, default_value = "auto")]
     pub output: OutputFormat,
+    /// Select JSON output.
+    #[arg(long, global = true, conflicts_with = "output")]
+    pub json: bool,
+    /// Save successful output atomically.
+    #[arg(long, global = true, value_hint = clap::ValueHint::FilePath)]
+    pub out_file: Option<PathBuf>,
     /// Set the operation timeout in seconds.
-    #[arg(long, global = true, default_value_t = 60, value_parser = clap::value_parser!(u64).range(1..=86_400))]
+    #[arg(long, visible_alias = "timeout-seconds", global = true, default_value_t = 60, value_parser = clap::value_parser!(u64).range(1..=86_400))]
     pub timeout: u64,
     /// Print JSON data only.
     ///
@@ -49,7 +96,9 @@ pub struct Cli {
 pub enum OutputFormat {
     Auto,
     Json,
+    #[value(alias = "text")]
     Table,
+    Raw,
 }
 
 /// What a profile or environment connection may do.
@@ -80,7 +129,7 @@ pub enum Command {
     ///
     /// Print a shell completion script to stdout (always shell code, never a JSON envelope).
     #[command(
-        after_help = "zsh, current session:\n  autoload -Uz compinit && compinit\n  source <(mongodb-cli completion zsh)\n\nRegenerate saved scripts after upgrading the CLI. Completion covers commands, options, enum values, and file paths; profile, database, and collection names are not dynamically queried."
+        after_help = "zsh, current session:\n  autoload -Uz compinit && compinit\n  source <(mongodb-cli completion zsh)\n\nRegenerate saved scripts after upgrading the CLI. Completion covers commands, options, enum values, and file paths; zsh also completes saved local profile names."
     )]
     Completion {
         #[arg(value_enum)]
@@ -106,6 +155,7 @@ pub enum Command {
         command: ConfigCommand,
     },
     /// Manage coding-agent skills.
+    #[command(visible_alias = "skill")]
     Skills {
         #[command(subcommand)]
         command: SkillsCommand,
@@ -118,7 +168,7 @@ pub enum Command {
     /// Manage MongoDB environments.
     Profile {
         #[command(subcommand)]
-        command: ProfileCommand,
+        command: Option<ProfileCommand>,
     },
     /// Inspect the MongoDB server.
     Server {
@@ -175,6 +225,12 @@ pub enum Command {
 
 #[derive(Clone, Debug, Subcommand)]
 pub enum SkillsCommand {
+    /// Print the bundled Skill as Markdown, offline.
+    Show {
+        /// Bundled Skill directory name.
+        #[arg(default_value = "mongodb-cli")]
+        name: String,
+    },
     /// Inspect installed Skill files.
     Status {
         /// Choose which agent installations to inspect.
@@ -199,6 +255,8 @@ pub enum SkillTarget {
 
 #[derive(Clone, Debug, Subcommand)]
 pub enum AuthCommand {
+    /// Show the local credential source.
+    Status,
     /// Store a connection string.
     Login {
         /// Read the connection string from stdin.
@@ -244,7 +302,7 @@ pub enum ProfileCommand {
         #[command(flatten)]
         settings: ProfileSettingsArgs,
     },
-    /// List saved environments.
+    /// List saved profiles.
     List,
     /// Show an environment.
     Show { name: Option<String> },
@@ -256,6 +314,8 @@ pub enum ProfileCommand {
 
 #[derive(Clone, Debug, Subcommand)]
 pub enum ConfigCommand {
+    /// Set the default environment.
+    Use { name: String },
     /// Show the config file path.
     ///
     /// Print the operating-system configuration file path.
@@ -268,37 +328,39 @@ pub enum ConfigCommand {
     ///
     /// `atlas-tools enabled` shows the atlas, local, and knowledge command groups; MONGODB_CLI_ATLAS_TOOLS overrides it. `credential-store keychain|security|file` chooses where connection strings and Atlas credentials are kept; MONGODB_CLI_CREDENTIAL_STORE overrides it.
     Set {
-        key: ConfigKey,
-        value: ConfigValue,
+        #[command(subcommand)]
+        setting: ConfigSetting,
         /// Move stored credentials to the new store.
-        #[arg(long)]
+        #[arg(long, global = true)]
         migrate: bool,
     },
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, ValueEnum)]
-#[serde(rename_all = "kebab-case")]
-pub enum ConfigKey {
-    /// The atlas, local, and knowledge command groups.
-    AtlasTools,
-    /// Where connection strings and Atlas credentials are kept.
-    CredentialStore,
+#[derive(Clone, Debug, Subcommand)]
+pub enum ConfigSetting {
+    /// Set the default profile.
+    DefaultProfile { name: String },
+    /// Set the completion language.
+    Language { value: Language },
+    /// Choose the credential store.
+    CredentialStore { value: CredentialBackend },
+    /// Enable or disable Atlas tools.
+    AtlasTools { value: AtlasToolsValue },
 }
 
-/// A `config set` value; each key accepts its own values.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize, ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum Language {
+    #[default]
+    En,
+    Zh,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, ValueEnum)]
-#[serde(rename_all = "kebab-case")]
-pub enum ConfigValue {
-    /// atlas-tools: show the command groups.
+#[serde(rename_all = "lowercase")]
+pub enum AtlasToolsValue {
     Enabled,
-    /// atlas-tools: hide the command groups.
     Disabled,
-    /// credential-store: the operating-system keyring, approved per CLI build (default).
-    Keychain,
-    /// credential-store: macOS /usr/bin/security; approvals survive CLI upgrades.
-    Security,
-    /// credential-store: a file only you can read; never prompts, but holds secrets in plain text.
-    File,
 }
 
 /// Where connection strings and Atlas credentials are kept.
@@ -516,7 +578,7 @@ pub enum DocumentsCommand {
         /// Write to a file instead of stdout (-).
         ///
         /// With a path, the export is written atomically and the JSON envelope reports the count; with -, the array itself goes to stdout.
-        #[arg(long, default_value = "-", value_hint = clap::ValueHint::FilePath)]
+        #[arg(long, default_value = "-", value_hint = clap::ValueHint::FilePath, conflicts_with = "out_file")]
         out: PathBuf,
     },
     /// Run an aggregation pipeline.

@@ -1,5 +1,5 @@
 ---
-version: 0.7.2
+version: 0.12.0
 name: mongodb-cli-qe-size-estimation
 license: Apache-2.0
 metadata:

@@ -34,11 +34,16 @@ pub(super) fn write(
         shortened: false,
     };
     if command == "profile.list"
-        && let Some(profiles) = data.as_object()
+        && let Some(profiles) = data.get("profiles").and_then(Value::as_array)
     {
-        renderer.profiles(profiles, current_profile)?;
+        renderer.profiles(
+            profiles,
+            data.get("current")
+                .and_then(Value::as_str)
+                .or(current_profile),
+        )?;
     } else if command == "config.show"
-        && let Some(profiles) = data.get("profiles").and_then(Value::as_object)
+        && let Some(profiles) = data.get("profiles").and_then(Value::as_array)
     {
         let mut details = data
             .as_object()
@@ -47,10 +52,7 @@ pub(super) fn write(
         details.remove("profiles");
         renderer.value(&Value::Object(details), 0)?;
         renderer.heading("Profiles", 0)?;
-        renderer.profiles(
-            profiles,
-            data.get("current_profile").and_then(Value::as_str),
-        )?;
+        renderer.profiles(profiles, data.get("current").and_then(Value::as_str))?;
     } else {
         renderer.value(data, 0)?;
     }
@@ -65,10 +67,11 @@ struct Renderer<'a, W> {
 }
 
 impl<W: Write> Renderer<'_, W> {
-    fn profiles(&mut self, profiles: &Map<String, Value>, current: Option<&str>) -> io::Result<()> {
+    fn profiles(&mut self, profiles: &[Value], current: Option<&str>) -> io::Result<()> {
         let rows: Vec<Value> = profiles
             .iter()
-            .map(|(name, profile)| {
+            .map(|profile| {
+                let name = profile["name"].as_str().unwrap_or_default();
                 let mut row = json!({
                     "current": if current == Some(name) { "*" } else { "" },
                     "name": name,
@@ -420,8 +423,9 @@ mod tests {
     #[test]
     fn profile_lists_mark_the_default_and_show_access_and_target() {
         let data = json!({
-            "prod": {"target": "mongodb://prod.example.com", "description": "Orders", "access": "read-only"},
-            "test": {"access": "read-write"}
+            "current": "prod", "profiles": [
+              {"name":"prod","target": "mongodb://prod.example.com", "description": "Orders", "access": "read-only"},
+              {"name":"test","access": "read-write"}]
         });
         let (output, _) = render("profile.list", &data, 120);
         let lines: Vec<_> = output.lines().collect();

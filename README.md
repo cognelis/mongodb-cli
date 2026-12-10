@@ -25,6 +25,27 @@ mongodb-cli doctor --output json
 mongodb-cli databases list
 ```
 
+## Everyday CLI commands
+
+| Task | Commands |
+|---|---|
+| Get help or the version | `help`, `help profile`, `version`, `--version` |
+| Set up and diagnose | `init`, `doctor` |
+| Manage a profile | `profile add/update/list/show/use/remove` |
+| Check authentication | `auth status` inspects local settings. `auth check` verifies identity with the service. Use `auth login/logout` to manage the saved credential. |
+| Inspect configuration | `config path`, `config show`, `config use NAME`, `config set` (settings vary by CLI) |
+| Read or maintain the Agent Skill | `skill show` prints bundled Markdown. `skill status/install --target codex\|claude\|all` inspects or refreshes installed copies. The plural `skills` works too. |
+
+Prefix each command with `mongodb-cli`. For example, `mongodb-cli skill show` works before login. Use `mongodb-cli profile list --output json` in a script and `mongodb-cli completion zsh` for shell completion.
+
+`--config-file PATH` selects a configuration file for this invocation, overriding `MONGODB_CLI_CONFIG`. Scripts can read `data.current` and iterate over `data.profiles[]` from either `profile list` or `config show`. Each row has a `name`. Select the default with `config set default-profile NAME`. New names start with an ASCII letter or digit and accept letters, digits, periods, underscores and hyphens up to 64 characters.
+
+After verification, `init` saves the profile first. If optional Skill installation fails, the profile stays active and the result gives the target-specific retry command.
+
+Use `--json` for the JSON envelope, `--output text` for the terminal view, `--raw` or `--output raw` for the payload, and `--timeout-seconds N` for the timeout in seconds. `--out-file PATH` creates missing directories and atomically replaces the destination. Completion scripts and Skill Markdown are written as plain text.
+
+Read a specialist Skill with `mongodb-cli skill show mongodb-cli-query-optimizer`.
+
 ### Scripting quick reference
 
 | Command | Result to read |
@@ -52,21 +73,27 @@ See [CHANGELOG.md](CHANGELOG.md) for version history, and [CONTRIBUTING.md](CONT
 
 ## Shell completion
 
-Generate completion scripts for zsh, bash, fish, PowerShell, or elvish from the same command definitions as the CLI. They cover subcommands, options, declared enum values (such as `--output` and `--access`), and `--file` paths. Generation requires no configuration, connection string, or server.
+To keep zsh completion across sessions, save the generated function in a user-owned directory:
 
 ```zsh
-autoload -Uz compinit && compinit
-source <(mongodb-cli completion zsh)
+mkdir -p ~/.zsh/completions && mongodb-cli completion zsh --out-file ~/.zsh/completions/_mongodb-cli
 ```
 
-For persistent zsh completion, save the script in a user-owned directory on `fpath` before `compinit`:
+If this directory is new to your `fpath`, add this line to `${ZDOTDIR:-$HOME}/.zshrc` before the existing `compinit` call or the framework that runs it:
 
 ```zsh
-mkdir -p ~/.zfunc
-mongodb-cli completion zsh > ~/.zfunc/_mongodb-cli
+fpath=(~/.zsh/completions $fpath)
 ```
 
-Saved scripts are static: regenerate them after upgrading the CLI or changing the [Atlas tools](#atlas-tools) setting, whose disabled commands and flags are left out. Profile, database, and collection names are not queried when pressing Tab. `completion` always writes shell code to stdout, even with `--output json` or `--raw`.
+If your startup file does not initialize completion yet, add `autoload -Uz compinit && compinit` immediately after that line. Open a new zsh, type `mongodb-cli profile li` and press Tab to complete `list`. If a cached setup misses the new function, run `autoload -Uz compinit && compinit` once in that shell. Regenerate the file after upgrading the CLI or changing the [Atlas tools](#atlas-tools) setting. The script omits disabled Atlas commands and flags.
+
+For the current zsh session only, run `autoload -Uz compinit && compinit`, then `source <(mongodb-cli completion zsh)`. The CLI also generates completion for bash, fish, powershell and elvish.
+
+Completion descriptions default to English. Choose English or Chinese during `mongodb-cli init`, or run `mongodb-cli config set language zh` later. Use `en` to switch back and `mongodb-cli config show` to see the setting. The language applies to all profiles in this CLI.
+
+The generated scripts cover subcommands, options, declared enum values (such as `--output` and `--access`), and `--file` paths. Generation requires no configuration, connection string, or server.
+
+In zsh, Tab reads saved profile names locally. Database and collection names are not queried. Without `--out-file`, `completion` writes shell code to stdout, even with `--output json` or `--raw`.
 
 ## Authenticate
 
@@ -115,7 +142,9 @@ Connection strings that carry a password or another secret, and Atlas credential
 | `security` | The same macOS login keychain entries, through `/usr/bin/security` | Choose Always Allow once per entry; upgrades do not ask again |
 | `file` | `credentials.toml` beside the config file, readable only by you | Never; the values are stored in plain text |
 
-`--migrate` moves existing credentials to the new store, for example `mongodb-cli config set credential-store security --migrate`. The keychain and `security` share entries, so switching between them moves nothing. Choosing `file` asks for confirmation in an interactive terminal, so a coding agent cannot move credentials into plain text.
+Changing `credential-store` selects the default for new profiles. Existing accounts retain their saved backend until moved with `--migrate`. A migration reads each destination credential back, saves all new references together, and then removes the old entries. If source cleanup is pending, rerun the same command with `--migrate`. The receipt includes `data.credentialStore` and `data.migrated`. The credential-store environment override applies to accounts without a saved source. MongoDB moves the database connection and Atlas service account separately, and retains secret-free connection strings in configuration.
+
+The operating-system default config keeps the existing keychain service and `credentials.toml`. A custom config selected with `--config-file` or `MONGODB_CLI_CONFIG` has its own keychain service and a private, path-specific credentials file beside it. Two configs in one directory can use the same profile name independently. A copied, renamed, or moved config gets a separate credential namespace. After upgrading a custom config that used the formerly shared store, run `mongodb-cli --config-file PATH --profile NAME auth login` for each profile containing a secret. Repeat with `auth login --atlas` for its Atlas service account. Existing shared entries are left intact. Unix file reads require a regular file owned by the current user with no group or other permissions. Symbolic links are rejected.
 
 A connection string without user information or secret-bearing options, such as `mongodb://localhost:27017` or an Atlas Local deployment, is kept in the config file instead (`connection_in_config = true`), so reading it never touches a credential store. `doctor` reports where the connection string came from.
 
@@ -789,6 +818,8 @@ After normal environment selection and doctor preflight, remove `--dry-run` to
 perform the authorized read. Explain/export still do not support dry-run.
 
 ## Offline preview and file output
+
+Use `documents export app events --out-file events.json` to stream all matching documents directly to the file with empty stdout. Use `--out events.json` for a separate receipt. A find exports its requested page.
 
 Preview the request offline.
 

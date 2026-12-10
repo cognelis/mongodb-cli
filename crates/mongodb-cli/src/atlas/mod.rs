@@ -23,7 +23,7 @@ use self::args::*;
 use crate::args::{Access, Cli, PipelineArgs};
 use crate::config::{
     ACCESS_ENV, AtlasTempUser, ConfigFile, CredentialStore, Settings, atlas_account,
-    environment_settings, parse_access, validate_profile_name,
+    environment_settings, parse_access, validate_new_profile_name,
 };
 use crate::dispatch::{AppError, DispatchResult, read_input};
 use crate::doctor::{self, DoctorStatus};
@@ -375,7 +375,7 @@ fn prepare(command: &AtlasCommand, config: &ConfigFile) -> Result<Inputs, AppErr
         AtlasCommand::Clusters { command } => match command {
             ClustersCommand::Create { .. } => cluster_spec(command).validate()?,
             ClustersCommand::Connect { save_profile, .. } => {
-                validate_profile_name(save_profile).map_err(AppError::validation)?;
+                validate_new_profile_name(save_profile).map_err(AppError::validation)?;
                 if config.profiles.contains_key(save_profile) {
                     return Err(AppError::validation(format!(
                         "profile '{save_profile}' already exists"
@@ -1298,6 +1298,7 @@ pub fn logout(
         .delete(&atlas_account(&profile))
         .map_err(AppError::config)?;
     saved.atlas = false;
+    config.credential_sources.remove(&atlas_account(&profile));
     config.save(path).map_err(AppError::config)?;
     Ok(result(
         "auth.logout",
@@ -1326,11 +1327,13 @@ async fn atlas_checks(cli: &Cli, report: &mut DispatchResult) -> Vec<Value> {
             .map(|name| doctor::check(name, DoctorStatus::Skipped, message))
             .collect()
     };
-    let Ok((config, path)) = crate::dispatch::config_path().and_then(|path| {
-        ConfigFile::load(&path)
-            .map(|config| (config, path))
-            .map_err(AppError::config)
-    }) else {
+    let Ok((config, path)) =
+        crate::dispatch::config_path(cli.config_file.as_deref()).and_then(|path| {
+            ConfigFile::load(&path)
+                .map(|config| (config, path))
+                .map_err(AppError::config)
+        })
+    else {
         return skipped("not checked because configuration failed");
     };
     let mut target = match resolve_target(&config, cli.profile.as_deref()) {

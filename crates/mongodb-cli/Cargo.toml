@@ -10,11 +10,16 @@ repository.workspace = true
 name = "mongodb-cli"
 path = "src/main.rs"
 
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true
+
 [dependencies]
+ring.workspace = true
 atlas-local.workspace = true
 cliclack.workspace = true
 clap.workspace = true
 clap_complete.workspace = true
+clap_lex.workspace = true
 console.workspace = true
 directories.workspace = true
 keyring.workspace = true

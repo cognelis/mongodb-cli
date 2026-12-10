@@ -1,5 +1,5 @@
 ---
-version: 0.7.2
+version: 0.12.0
 name: mongodb-cli-setup
 description: Set up the mongodb-cli executable - named profiles and their descriptions, read-only or read-write access, the credential store (keychain, security, or file, including repeated keychain prompts), Atlas credentials, Atlas Local in Docker, and doctor. For configuring the MongoDB MCP server, or when it is configured and mongodb-cli was not requested, use the official mongodb-mcp-setup skill.
 license: Apache-2.0
@@ -14,6 +14,8 @@ Adapted from [MongoDB's agent-skills](https://github.com/mongodb/agent-skills) (
 This skill guides users through configuring mongodb-cli for use from a terminal, CI, or an agentic client.
 
 If the user is configuring the MongoDB MCP server, or the MCP server is the active integration and the user did not ask for mongodb-cli, use the official MongoDB plugin skill `mongodb-mcp-setup` instead of this one.
+
+When working with `--config-file PATH`, use that same path for login, data operations, and logout. After moving the config or upgrading an old custom config that shared credentials, ask the user to run `auth login` for the affected profile and `auth login --atlas` for its Atlas account. Legacy shared entries are not proof of ownership.
 
 ## Overview
 

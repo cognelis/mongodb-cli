@@ -105,6 +105,33 @@ pub fn emit_success(
     output.flush()
 }
 
+pub fn emit_file(
+    path: &std::path::Path,
+    format: OutputFormat,
+    raw: bool,
+    command: &str,
+    data: Value,
+    meta: Meta,
+) -> io::Result<()> {
+    let parent = path
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .unwrap_or(std::path::Path::new("."));
+    std::fs::create_dir_all(parent)?;
+    let mut file = tempfile::NamedTempFile::new_in(parent)?;
+    write_success(
+        file.as_file_mut(),
+        &mut io::stderr().lock(),
+        format,
+        raw,
+        command,
+        data,
+        meta,
+    )?;
+    file.persist(path)?;
+    Ok(())
+}
+
 fn write_success(
     output: &mut impl Write,
     diagnostics: &mut impl Write,
@@ -114,16 +141,13 @@ fn write_success(
     data: Value,
     meta: Meta,
 ) -> io::Result<()> {
-    if command == "completion" {
-        let script = data.as_str().ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::InvalidData,
-                "completion output must be a script",
-            )
-        })?;
+    if matches!(command, "completion" | "skills.show") {
+        let script = data
+            .as_str()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "expected text output"))?;
         return output.write_all(script.as_bytes());
     }
-    if raw {
+    if raw || format == OutputFormat::Raw {
         write_json(output, &data)?;
         // Raw output drops the envelope, so warnings such as partial results go to stderr.
         for warning in &meta.warnings {
@@ -132,6 +156,7 @@ fn write_success(
         return Ok(());
     }
     match format {
+        OutputFormat::Raw => unreachable!("handled above"),
         OutputFormat::Json | OutputFormat::Auto => {
             write_json(output, &SuccessEnvelope::new(command, data, meta))
         }

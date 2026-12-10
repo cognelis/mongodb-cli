@@ -400,3 +400,31 @@ fn previews_find_and_count_without_reading_a_profile_or_database() {
         true
     );
 }
+
+#[test]
+fn saves_offline_plans_without_credentials_and_preserves_output_on_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("plan.json");
+    let config = dir.path().join("broken.toml");
+    std::fs::write(&config, "[").unwrap();
+    let mut cmd = Command::cargo_bin("mongodb-cli").unwrap();
+    cmd.env("MONGODB_CLI_CONFIG", &config)
+        .args(["--raw", "--dry-run", "--out-file"])
+        .arg(&file)
+        .args(["documents", "find", "work", "items"])
+        .assert()
+        .success()
+        .stdout("");
+    let original = std::fs::read(&file).unwrap();
+    let plan: Value = serde_json::from_slice(&original).unwrap();
+    assert_eq!(plan["executed"], false);
+    Command::cargo_bin("mongodb-cli")
+        .unwrap()
+        .env("MONGODB_CLI_CONFIG", &config)
+        .args(["--dry-run", "--out-file"])
+        .arg(&file)
+        .args(["profile", "remove", "example"])
+        .assert()
+        .failure();
+    assert_eq!(std::fs::read(file).unwrap(), original);
+}

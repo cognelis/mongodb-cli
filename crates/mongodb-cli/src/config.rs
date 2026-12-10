@@ -230,6 +230,8 @@ impl ProfileConfig {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ConfigFile {
     #[serde(default)]
+    pub language: crate::args::Language,
+    #[serde(default)]
     pub current_profile: Option<String>,
     /// Whether the `atlas`, `local`, and `knowledge` command groups are enabled.
     #[serde(default)]
@@ -237,6 +239,10 @@ pub struct ConfigFile {
     /// Where connection strings and Atlas credentials are kept; the keychain when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credential_store: Option<CredentialBackend>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub credential_sources: BTreeMap<String, CredentialBackend>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pending_credential_cleanup: BTreeMap<String, Vec<CredentialBackend>>,
     #[serde(default)]
     pub profiles: BTreeMap<String, ProfileConfig>,
 }
@@ -262,11 +268,13 @@ impl<T: CredentialStore + ?Sized> CredentialStore for Box<T> {
 }
 
 /// The operating-system keyring. On macOS each CLI build is approved separately.
-pub struct SystemKeyring;
+pub struct SystemKeyring {
+    service: String,
+}
 
 impl CredentialStore for SystemKeyring {
     fn get(&self, name: &str) -> Result<Option<String>, String> {
-        match keyring::Entry::new(SERVICE, name)
+        match keyring::Entry::new(&self.service, name)
             .map_err(|error| error.to_string())?
             .get_password()
         {
@@ -277,14 +285,14 @@ impl CredentialStore for SystemKeyring {
     }
 
     fn set(&self, name: &str, value: &str) -> Result<(), String> {
-        keyring::Entry::new(SERVICE, name)
+        keyring::Entry::new(&self.service, name)
             .map_err(|error| error.to_string())?
             .set_password(value)
             .map_err(|error| error.to_string())
     }
 
     fn delete(&self, name: &str) -> Result<(), String> {
-        let entry = keyring::Entry::new(SERVICE, name).map_err(|error| error.to_string())?;
+        let entry = keyring::Entry::new(&self.service, name).map_err(|error| error.to_string())?;
         match entry.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(error) => Err(error.to_string()),
@@ -294,16 +302,19 @@ impl CredentialStore for SystemKeyring {
 
 /// macOS `/usr/bin/security`: the same login keychain entries as [`SystemKeyring`], approved once
 /// for that Apple-signed tool instead of for every CLI build.
-pub struct SecurityCli;
+pub struct SecurityCli {
+    service: String,
+    program: PathBuf,
+}
 
 /// The exit status `security` returns for an entry that does not exist.
 const SECURITY_NOT_FOUND: i32 = 44;
 
 impl SecurityCli {
-    fn run(arguments: &[&str], input: Option<&str>) -> Result<std::process::Output, String> {
+    fn run(&self, arguments: &[&str], input: Option<&str>) -> Result<std::process::Output, String> {
         use std::io::Write;
         use std::process::{Command, Stdio};
-        let mut child = Command::new("/usr/bin/security")
+        let mut child = Command::new(&self.program)
             .args(arguments)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -334,8 +345,15 @@ impl SecurityCli {
 
 impl CredentialStore for SecurityCli {
     fn get(&self, name: &str) -> Result<Option<String>, String> {
-        let output = Self::run(
-            &["find-generic-password", "-s", SERVICE, "-a", name, "-w"],
+        let output = self.run(
+            &[
+                "find-generic-password",
+                "-s",
+                &self.service,
+                "-a",
+                name,
+                "-w",
+            ],
             None,
         )?;
         match output.status.code() {
@@ -355,12 +373,12 @@ impl CredentialStore for SecurityCli {
             return Err("credentials must not contain line breaks".into());
         }
         // `-w` without a value reads the secret twice from stdin, keeping it out of the process list.
-        let output = Self::run(
+        let output = self.run(
             &[
                 "add-generic-password",
                 "-U",
                 "-s",
-                SERVICE,
+                &self.service,
                 "-a",
                 name,
                 "-w",
@@ -375,8 +393,8 @@ impl CredentialStore for SecurityCli {
     }
 
     fn delete(&self, name: &str) -> Result<(), String> {
-        let output = Self::run(
-            &["delete-generic-password", "-s", SERVICE, "-a", name],
+        let output = self.run(
+            &["delete-generic-password", "-s", &self.service, "-a", name],
             None,
         )?;
         match output.status.code() {
@@ -393,10 +411,10 @@ pub struct FileStore {
 }
 
 impl FileStore {
-    pub fn beside(config_path: &Path) -> Self {
-        Self {
-            path: config_path.with_file_name("credentials.toml"),
-        }
+    pub fn beside(config_path: &Path) -> Result<Self, String> {
+        Ok(Self {
+            path: credential_namespace(config_path)?.file,
+        })
     }
 
     pub fn path(&self) -> &Path {
@@ -404,13 +422,22 @@ impl FileStore {
     }
 
     fn read(&self) -> Result<BTreeMap<String, String>, String> {
-        match fs::read_to_string(&self.path) {
-            Ok(text) => toml::from_str(&text).map_err(|error| {
-                format!("invalid credentials file {}: {error}", self.path.display())
-            }),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
-            Err(error) => Err(format!("cannot read {}: {error}", self.path.display())),
-        }
+        use std::io::Read;
+
+        let file = match open_private_file(&self.path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(BTreeMap::new());
+            }
+            Err(error) => return Err(format!("cannot read {}: {error}", self.path.display())),
+        };
+        let mut text = String::new();
+        std::io::BufReader::new(file)
+            .read_to_string(&mut text)
+            .map_err(|_| format!("cannot read credentials file {}", self.path.display()))?;
+        // TOML parse errors may include remote credentials in their source excerpts.
+        toml::from_str(&text)
+            .map_err(|_| format!("invalid credentials file {}", self.path.display()))
     }
 
     fn write(&self, credentials: &BTreeMap<String, String>) -> Result<(), String> {
@@ -419,22 +446,16 @@ impl FileStore {
             fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         }
         let text = toml::to_string(credentials).map_err(|error| error.to_string())?;
-        let temporary = self
-            .path
-            .with_extension(format!("tmp-{}", std::process::id()));
-        let _ = fs::remove_file(&temporary);
-        let mut options = fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        let written = options
-            .open(&temporary)
-            .and_then(|mut file| file.write_all(text.as_bytes()))
-            .and_then(|()| fs::rename(&temporary, &self.path));
-        written.map_err(|error| {
-            let _ = fs::remove_file(&temporary);
-            format!("cannot write {}: {error}", self.path.display())
-        })
+        let parent = self.path.parent().ok_or("credential file has no parent")?;
+        let mut temporary = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
+        temporary
+            .write_all(text.as_bytes())
+            .and_then(|()| temporary.flush())
+            .map_err(|e| e.to_string())?;
+        temporary
+            .persist(&self.path)
+            .map_err(|error| format!("cannot write {}: {}", self.path.display(), error.error))?;
+        Ok(())
     }
 }
 
@@ -478,18 +499,157 @@ fn parse_credential_store(value: Option<&str>) -> Result<Option<CredentialBacken
         .transpose()
 }
 
+struct CredentialNamespace {
+    service: String,
+    file: PathBuf,
+}
+
+// Resolve existing ancestor aliases, even on a first invocation before the config directory
+// exists. The final filename identifies the settings that an atomic save will replace.
+fn config_location(path: &Path) -> std::io::Result<PathBuf> {
+    fn resolve_directory(path: &Path) -> std::io::Result<PathBuf> {
+        match fs::canonicalize(path) {
+            Ok(resolved) => Ok(resolved),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let mut parts = path.components();
+                let last = parts.next_back().ok_or(error)?;
+                let mut parent = resolve_directory(parts.as_path())?;
+                match last {
+                    std::path::Component::Normal(name) => parent.push(name),
+                    std::path::Component::ParentDir => {
+                        parent.pop();
+                    }
+                    _ => return Err(std::io::Error::other("cannot resolve config directory")),
+                }
+                Ok(parent)
+            }
+            Err(error) => Err(error),
+        }
+    }
+    let absolute = std::path::absolute(path)?;
+    let name = absolute
+        .file_name()
+        .ok_or_else(|| std::io::Error::other("the config path needs a filename"))?;
+    Ok(resolve_directory(
+        absolute
+            .parent()
+            .ok_or_else(|| std::io::Error::other("the config path needs a parent directory"))?,
+    )?
+    .join(name))
+}
+
+fn credential_namespace(path: &Path) -> Result<CredentialNamespace, String> {
+    let path =
+        config_location(path).map_err(|e| format!("cannot resolve configuration path: {e}"))?;
+    let default = default_config_path()
+        .ok()
+        .and_then(|p| config_location(&p).ok());
+    if default.as_deref() == Some(path.as_path()) {
+        return Ok(CredentialNamespace {
+            service: SERVICE.to_owned(),
+            file: path.with_file_name("credentials.toml"),
+        });
+    }
+    // Both keychain implementations use the same service. The fixed-size path digest
+    // handles non-UTF-8 and arbitrarily long paths without incorporating profile names.
+    #[cfg(unix)]
+    let digest = {
+        use std::os::unix::ffi::OsStrExt;
+        ring::digest::digest(&ring::digest::SHA256, path.as_os_str().as_bytes())
+    };
+    #[cfg(windows)]
+    let digest = {
+        use std::os::windows::ffi::OsStrExt;
+        let wide: Vec<_> = path
+            .as_os_str()
+            .encode_wide()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        ring::digest::digest(&ring::digest::SHA256, &wide)
+    };
+    let hex = hex_digest(digest.as_ref());
+    Ok(CredentialNamespace {
+        service: format!("{SERVICE}/{hex}"),
+        file: path.with_file_name(format!(".{SERVICE}.credentials-{hex}.toml")),
+    })
+}
+
+fn hex_digest(bytes: &[u8]) -> String {
+    use std::fmt::Write;
+    let mut result = String::with_capacity(2 * bytes.len());
+    for byte in bytes {
+        write!(result, "{byte:02x}").expect("String writes cannot fail");
+    }
+    result
+}
+
+fn open_private_file(path: &Path) -> std::io::Result<fs::File> {
+    #[cfg(unix)]
+    let file = {
+        use rustix::fs::{Mode, OFlags, open};
+        fs::File::from(open(
+            path,
+            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+            Mode::empty(),
+        )?)
+    };
+    #[cfg(windows)]
+    let file = {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_FLAG_OPEN_REPARSE_POINT prevents a final link from redirecting this handle.
+        fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(0x00200000)
+            .open(path)?
+    };
+    let metadata = file.metadata()?;
+    if !metadata.is_file() || metadata.file_type().is_symlink() {
+        return Err(std::io::Error::other(
+            "credential path must be a regular file",
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if metadata.uid() != rustix::process::geteuid().as_raw() || metadata.mode() & 0o077 != 0 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "credential file must be owned by the current user and have owner-only permissions",
+            ));
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if metadata.file_attributes() & 0x400 != 0 {
+            return Err(std::io::Error::other(
+                "refusing credential file reparse point",
+            ));
+        }
+    }
+    Ok(file)
+}
+
 /// Open a credential store; `security` exists only on macOS.
 pub fn open_credential_store(
     backend: CredentialBackend,
     config_path: &Path,
 ) -> Result<Box<dyn CredentialStore>, String> {
+    let namespace = credential_namespace(config_path)?;
     match backend {
-        CredentialBackend::Keychain => Ok(Box::new(SystemKeyring)),
-        CredentialBackend::Security if cfg!(target_os = "macos") => Ok(Box::new(SecurityCli)),
+        CredentialBackend::Keychain => Ok(Box::new(SystemKeyring {
+            service: namespace.service,
+        })),
+        CredentialBackend::Security if cfg!(target_os = "macos") => Ok(Box::new(SecurityCli {
+            service: namespace.service,
+            program: PathBuf::from("/usr/bin/security"),
+        })),
         CredentialBackend::Security => {
             Err("the security credential store is available only on macOS".into())
         }
-        CredentialBackend::File => Ok(Box::new(FileStore::beside(config_path))),
+        CredentialBackend::File => Ok(Box::new(FileStore {
+            path: namespace.file,
+        })),
     }
 }
 
@@ -533,6 +693,31 @@ pub struct ResolvedConnection {
     pub warnings: Vec<String>,
 }
 
+/// Keep the lock inode stable across atomic replacement of the settings and credentials.
+pub(crate) fn lock_config(path: &Path) -> Result<fs::File, String> {
+    // Keep the lock name stable across upgrades for in-flight writers.
+    let lock_path = path.with_file_name(".mongodb-cli.lock");
+    if let Some(parent) = lock_path.parent() {
+        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .append(true)
+        .create(true)
+        .open(&lock_path)
+        .map_err(|error| format!("cannot open config lock: {error}"))?;
+    let started = std::time::Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(fs::TryLockError::WouldBlock) if started.elapsed().as_secs() < 5 => {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            Err(error) => return Err(format!("cannot lock {}: {error}", path.display())),
+        }
+    }
+}
+
 impl ConfigFile {
     pub fn load(path: &Path) -> Result<Self, String> {
         if !path.exists() {
@@ -553,7 +738,7 @@ impl ConfigFile {
     }
 
     pub fn add_profile(&mut self, name: &str, access: Access) -> Result<(), String> {
-        validate_profile_name(name)?;
+        validate_new_profile_name(name)?;
         if self.profiles.contains_key(name) {
             return Err(format!(
                 "profile '{name}' already exists; use `profile update` to change its access"
@@ -595,7 +780,9 @@ impl ConfigFile {
         access: Access,
         target: &str,
     ) -> Result<(), String> {
-        validate_profile_name(name)?;
+        if !self.profiles.contains_key(name) {
+            validate_new_profile_name(name)?;
+        }
         // Re-running setup keeps the profile's other safety settings.
         let profile = self.profiles.entry(name.to_owned()).or_default();
         profile.access = access;
@@ -643,6 +830,8 @@ impl ConfigFile {
         store.delete(name)?;
         store.delete(&atlas_account(name))?;
         self.profiles.remove(name);
+        self.credential_sources.remove(name);
+        self.credential_sources.remove(&atlas_account(name));
         if self.current_profile.as_deref() == Some(name) {
             self.current_profile = None;
         }
@@ -834,83 +1023,6 @@ pub(crate) fn parse_access(value: Option<&str>) -> Result<Access, String> {
     }
 }
 
-/// What moving credentials to another store did.
-#[derive(Debug, Default, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Migration {
-    /// Credentials copied to the new store.
-    pub moved: usize,
-    /// Connection strings without secrets, now kept in the config file.
-    pub kept_in_config: usize,
-    /// Credentials the profiles record but the previous store did not hold.
-    pub missing: usize,
-    /// Entries to remove from the previous store once the config file is saved.
-    #[serde(skip)]
-    pub remove_from_previous: Vec<String>,
-}
-
-impl ConfigFile {
-    /// Copy every profile's credentials from `from` to `to`, and move connection strings without
-    /// secrets into the config file. With `same_entries` (the keychain and `security` share entries)
-    /// only that move happens. Nothing is removed here: the caller saves the config file, then removes
-    /// [`Migration::remove_from_previous`], so a failure leaves the previous store intact.
-    pub fn migrate_credentials(
-        &mut self,
-        from: &dyn CredentialStore,
-        to: &dyn CredentialStore,
-        same_entries: bool,
-    ) -> Result<Migration, String> {
-        let mut migration = Migration::default();
-        let mut copies = Vec::new();
-        let mut into_config = Vec::new();
-        for (name, profile) in &self.profiles {
-            if profile.target.is_some() && !profile.connection_in_config {
-                match from.get(name)? {
-                    Some(uri) if is_secret_free(&uri) => into_config.push((name.clone(), uri)),
-                    Some(uri) if !same_entries => copies.push((name.clone(), uri)),
-                    Some(_) => {}
-                    None => migration.missing += 1,
-                }
-            }
-            if profile.atlas && !same_entries {
-                let account = atlas_account(name);
-                match from.get(&account)? {
-                    Some(value) => copies.push((account, value)),
-                    None => migration.missing += 1,
-                }
-            }
-        }
-        let mut written: Vec<&str> = Vec::new();
-        for (account, value) in &copies {
-            if let Err(error) = to.set(account, value) {
-                for account in &written {
-                    let _ = to.delete(account);
-                }
-                return Err(format!(
-                    "could not copy '{account}' to the new store, so nothing was moved: {error}"
-                ));
-            }
-            written.push(account);
-        }
-        for (name, uri) in &into_config {
-            let profile = self
-                .profiles
-                .get_mut(name)
-                .expect("collected from the profiles");
-            profile.target = Some(uri.clone());
-            profile.connection_in_config = true;
-        }
-        migration.moved = copies.len();
-        migration.kept_in_config = into_config.len();
-        migration.remove_from_previous = copies
-            .into_iter()
-            .map(|(account, _)| account)
-            .chain(into_config.into_iter().map(|(name, _)| name))
-            .collect();
-        Ok(migration)
-    }
-}
-
 /// The `MONGODB_CLI_ATLAS_TOOLS` setting, if any; it takes precedence over the config file.
 pub fn atlas_tools_override() -> Result<Option<bool>, String> {
     parse_atlas_tools(
@@ -943,13 +1055,27 @@ pub fn atlas_account(profile: &str) -> String {
     format!("{profile}/atlas")
 }
 
+pub(crate) fn validate_new_profile_name(name: &str) -> Result<(), String> {
+    if name.len() > 64
+        || !name
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_alphanumeric)
+    {
+        return Err(
+            "profile names must be 1–64 characters and start with a letter or digit".into(),
+        );
+    }
+    validate_profile_name(name)
+}
+
 pub(crate) fn validate_profile_name(name: &str) -> Result<(), String> {
     if name.is_empty()
-        || !name
-            .chars()
-            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_'))
+        || !name.chars().all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '.' | '-' | '_')
+        })
     {
-        return Err("profile names may contain only letters, numbers, '-' and '_'".into());
+        return Err("profile names may contain only letters, numbers, '.', '-' and '_'".into());
     }
     Ok(())
 }
@@ -1224,7 +1350,7 @@ mod tests {
     #[test]
     fn file_store_keeps_credentials_readable_only_by_their_owner() {
         let directory = tempfile::tempdir().unwrap();
-        let store = FileStore::beside(&directory.path().join("config.toml"));
+        let store = FileStore::beside(&directory.path().join("config.toml")).unwrap();
         assert_eq!(store.get("prod").unwrap(), None);
         store.set("prod", URI).unwrap();
         store.set("prod/atlas", r#"{"clientId":"id"}"#).unwrap();
@@ -1238,83 +1364,6 @@ mod tests {
             let mode = fs::metadata(store.path()).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, 0o600);
         }
-    }
-
-    #[test]
-    fn migration_copies_secrets_and_moves_secret_free_strings_into_the_config() {
-        let from = MemoryStore::default();
-        from.set("prod", URI).unwrap();
-        from.set("prod/atlas", r#"{"clientId":"id"}"#).unwrap();
-        from.set("local", "mongodb://localhost:27017").unwrap();
-        let mut config = ConfigFile::default();
-        for (name, target) in [
-            ("prod", "mongodb://db.example.com:27017/?replicaSet=rs0"),
-            ("local", "mongodb://localhost:27017"),
-            ("stale", "mongodb://gone.example.com"),
-        ] {
-            config.add_profile(name, Access::ReadOnly).unwrap();
-            config.profiles.get_mut(name).unwrap().target = Some(target.into());
-        }
-        config.profiles.get_mut("prod").unwrap().atlas = true;
-
-        let to = MemoryStore::default();
-        let migration = config.migrate_credentials(&from, &to, false).unwrap();
-        assert_eq!(
-            (migration.moved, migration.kept_in_config, migration.missing),
-            (2, 1, 1)
-        );
-        assert_eq!(to.get("prod").unwrap().as_deref(), Some(URI));
-        assert!(to.get("prod/atlas").unwrap().is_some());
-        assert_eq!(to.get("local").unwrap(), None);
-        assert!(config.profiles["local"].connection_in_config);
-        let mut removed = migration.remove_from_previous.clone();
-        removed.sort();
-        assert_eq!(removed, ["local", "prod", "prod/atlas"]);
-        // Nothing leaves the previous store until the caller has saved the config file.
-        assert!(from.get("prod").unwrap().is_some());
-
-        // The keychain and `security` share entries, so only secret-free strings move.
-        let mut config = ConfigFile::default();
-        config.add_profile("prod", Access::ReadOnly).unwrap();
-        config.profiles.get_mut("prod").unwrap().target = Some("target".into());
-        let untouched = MemoryStore::default();
-        let migration = config.migrate_credentials(&from, &untouched, true).unwrap();
-        assert_eq!((migration.moved, migration.kept_in_config), (0, 0));
-        assert_eq!(untouched.get("prod").unwrap(), None);
-    }
-
-    #[test]
-    fn a_failed_migration_writes_nothing_and_removes_nothing() {
-        struct FailsSecondWrite(MemoryStore, Mutex<usize>);
-        impl CredentialStore for FailsSecondWrite {
-            fn get(&self, name: &str) -> Result<Option<String>, String> {
-                self.0.get(name)
-            }
-            fn set(&self, name: &str, value: &str) -> Result<(), String> {
-                let mut writes = self.1.lock().unwrap();
-                *writes += 1;
-                if *writes == 2 {
-                    return Err("disk full".into());
-                }
-                self.0.set(name, value)
-            }
-            fn delete(&self, name: &str) -> Result<(), String> {
-                self.0.delete(name)
-            }
-        }
-        let from = MemoryStore::default();
-        from.set("a", URI).unwrap();
-        from.set("b", URI).unwrap();
-        let mut config = ConfigFile::default();
-        for name in ["a", "b"] {
-            config.add_profile(name, Access::ReadOnly).unwrap();
-            config.profiles.get_mut(name).unwrap().target = Some("target".into());
-        }
-        let to = FailsSecondWrite(MemoryStore::default(), Mutex::new(0));
-        let error = config.migrate_credentials(&from, &to, false).unwrap_err();
-        assert!(error.contains("nothing was moved"), "{error}");
-        assert!(to.0.0.lock().unwrap().is_empty());
-        assert!(from.get("a").unwrap().is_some() && from.get("b").unwrap().is_some());
     }
 
     #[test]
@@ -1337,5 +1386,103 @@ mod tests {
             ConfigFile::default().credential_store.unwrap_or_default(),
             CredentialBackend::Keychain
         );
+    }
+    #[test]
+    fn default_namespace_is_unchanged_and_custom_config_locations_are_stable() {
+        let default = default_config_path().unwrap();
+        let location = credential_namespace(&default).unwrap();
+        assert_eq!(location.service, SERVICE);
+        assert_eq!(location.file.file_name().unwrap(), "credentials.toml");
+        let dir = tempfile::tempdir().unwrap();
+        let first = dir.path().join("nested").join("one.toml");
+        let before = credential_namespace(&first).unwrap();
+        fs::create_dir(first.parent().unwrap()).unwrap();
+        fs::write(&first, "").unwrap();
+        let after = credential_namespace(&dir.path().join("nested/../nested/one.toml")).unwrap();
+        let other = credential_namespace(&dir.path().join("nested/two.toml")).unwrap();
+        assert_eq!(before.service, after.service);
+        assert_eq!(before.file, after.file);
+        assert_ne!(after.service, other.service);
+        assert_ne!(after.file, other.file);
+        assert_ne!(after.service, SERVICE);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn security_cli_routes_each_config_and_account_to_its_own_item() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let program = dir.path().join("security-fixture");
+        fs::write(&program,r#"#!/usr/bin/env python3
+import hashlib, json, pathlib, sys
+args=sys.argv[1:]
+service,account=(args[args.index(k)+1] for k in ['-s','-a'])
+item=pathlib.Path(__file__).with_name(hashlib.sha256(json.dumps([service,account]).encode()).hexdigest())
+if args[0]=='add-generic-password':
+    first,second=sys.stdin.read().splitlines()
+    assert first==second
+    item.write_text(first)
+elif not item.exists(): sys.exit(44)
+elif args[0]=='find-generic-password': print(item.read_text())
+elif args[0]=='delete-generic-password': item.unlink()
+else: sys.exit(1)
+"#).unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+        let left = SecurityCli {
+            service: credential_namespace(&dir.path().join("one.toml"))
+                .unwrap()
+                .service,
+            program: program.clone(),
+        };
+        let right = SecurityCli {
+            service: credential_namespace(&dir.path().join("two.toml"))
+                .unwrap()
+                .service,
+            program,
+        };
+        for account in ["same", "same/atlas"] {
+            left.set(account, "private-one").unwrap();
+            right.set(account, "private-two").unwrap();
+            assert_eq!(left.get(account).unwrap().as_deref(), Some("private-one"));
+            left.delete(account).unwrap();
+            assert_eq!(left.get(account).unwrap(), None);
+            assert_eq!(right.get(account).unwrap().as_deref(), Some("private-two"));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unsafe_credential_files_are_refused_for_reads_writes_and_logout() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let dir = tempfile::tempdir().unwrap();
+        let store = FileStore::beside(&dir.path().join("one.toml")).unwrap();
+        let external = dir.path().join("outside");
+        fs::write(&external, "prod='fixture'").unwrap();
+        fs::set_permissions(&external, fs::Permissions::from_mode(0o600)).unwrap();
+        symlink(&external, store.path()).unwrap();
+        for kind in ["link", "permissions", "fifo"] {
+            match kind {
+                "permissions" => {
+                    fs::remove_file(store.path()).unwrap();
+                    fs::write(store.path(), "prod='fixture'").unwrap();
+                    fs::set_permissions(store.path(), fs::Permissions::from_mode(0o644)).unwrap();
+                }
+                "fifo" => {
+                    fs::remove_file(store.path()).unwrap();
+                    assert!(
+                        std::process::Command::new("mkfifo")
+                            .arg(store.path())
+                            .status()
+                            .unwrap()
+                            .success()
+                    );
+                }
+                _ => (),
+            }
+            assert!(store.get("prod").is_err(), "{kind}");
+            assert!(store.set("prod", "replacement").is_err(), "{kind}");
+            assert!(store.delete("prod").is_err(), "{kind}");
+        }
+        assert_eq!(fs::read_to_string(external).unwrap(), "prod='fixture'");
     }
 }

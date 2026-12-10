@@ -21,7 +21,7 @@ use secrecy::{ExposeSecret, SecretString};
 use serde_json::{Value, json};
 
 use crate::args::{Access, Cli, DeploymentsCommand, LocalCommand};
-use crate::config::{ConfigFile, validate_profile_name};
+use crate::config::{ConfigFile, lock_config, validate_new_profile_name};
 use crate::dispatch::{AppError, DispatchResult, config_path, credential_store_for};
 use crate::onboarding::{persist_credential, verify};
 use crate::output::Meta;
@@ -177,12 +177,17 @@ async fn connect(
 ) -> Result<(&'static str, Value, Meta), AppError> {
     validate_name(name)?;
     let profile = cli.profile.clone().unwrap_or_else(|| name.to_owned());
-    validate_profile_name(&profile).map_err(|error| match cli.profile {
-        Some(_) => AppError::validation(error),
-        None => AppError::validation(error).with_hint("pass --profile <name> to name the profile"),
-    })?;
-    let path = config_path()?;
+    let path = config_path(cli.config_file.as_deref())?;
+    let _config_lock = lock_config(&path).map_err(AppError::config)?;
     let mut config = ConfigFile::load(&path).map_err(AppError::config)?;
+    if !config.profiles.contains_key(&profile) {
+        validate_new_profile_name(&profile).map_err(|error| match cli.profile {
+            Some(_) => AppError::validation(error),
+            None => {
+                AppError::validation(error).with_hint("pass --profile <name> to name the profile")
+            }
+        })?;
+    }
     let new_access = profile_access(&config, &profile, access, cli.yes)?;
     let client = docker()?;
     let connected = async {

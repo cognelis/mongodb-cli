@@ -107,6 +107,15 @@ pub async fn run_init(
     let mut config = ConfigFile::load(config_path).map_err(AppError::config)?;
     prompt_io(cliclack::intro("MongoDB CLI setup"))?;
 
+    use crate::args::Language;
+    config.language = prompt_io(
+        cliclack::select("Completion language / 补全语言")
+            .item(Language::En, "English", "")
+            .item(Language::Zh, "中文", "")
+            .initial_value(config.language)
+            .interact(),
+    )?;
+
     let mut draft = prompt_setup(&config, selected_profile, None)?;
     let verification = loop {
         let spinner = cliclack::spinner();
@@ -148,52 +157,36 @@ pub async fn run_init(
         }
     };
 
-    let skills = match draft.skill_target.target() {
-        Some(target) => {
-            let spinner = cliclack::spinner();
-            spinner.start("Installing the bundled mongodb-cli Skills for coding agents");
-            match skill_install::install(target) {
-                Ok(results) => {
-                    spinner.stop("Coding-agent Skills installed");
-                    results
-                }
-                Err(error) => {
-                    spinner.error("Skill installation failed");
-                    return Err(AppError::config(error));
-                }
-            }
-        }
-        None => Vec::new(),
-    };
-
     let (profile, access, target) = (
         draft.profile.clone(),
         draft.access,
         draft.uri.display().to_owned(),
     );
-    persist_credential(
-        &mut config,
-        config_path,
-        store,
-        &profile,
-        &draft.secret,
-        |config| {
-            config.upsert_profile(&profile, access, &target)?;
-            config.use_profile(&profile)
+    let (skills, mut warnings) = finish_setup(
+        || {
+            persist_credential(
+                &mut config,
+                config_path,
+                store,
+                &profile,
+                &draft.secret,
+                |config| {
+                    config.upsert_profile(&profile, access, &target)?;
+                    config.use_profile(&profile)
+                },
+            )
         },
+        draft.skill_target.target(),
+        skill_install::install,
     )?;
     let mut report = DoctorReport::new(env!("CARGO_PKG_VERSION"));
     report.configuration_passed();
     report.credentials_passed("the connection string you entered");
     report.server_passed(doctor::server_message(&verification.server));
     report.authentication_passed(doctor::identity(&verification.status));
-    let warnings = if access == Access::ReadOnly {
-        doctor::read_only_role_warning(&verification.status)
-            .into_iter()
-            .collect()
-    } else {
-        Vec::new()
-    };
+    if access == Access::ReadOnly {
+        warnings.extend(doctor::read_only_role_warning(&verification.status));
+    }
     prompt_io(cliclack::outro(format!(
         "Ready — profile '{profile}' ({}) is active. Run `mongodb-cli doctor` to diagnose it anytime.",
         access.as_str()
@@ -220,6 +213,34 @@ pub async fn run_init(
         failure_code: None,
         emitted: false,
     })
+}
+
+/// Commit the verified profile before beginning any optional Skill writes.
+fn finish_setup(
+    save: impl FnOnce() -> Result<(), AppError>,
+    target: Option<SkillTarget>,
+    install: impl FnOnce(SkillTarget) -> Result<Vec<InstallResult>, String>,
+) -> Result<(Vec<InstallResult>, Vec<String>), AppError> {
+    save()?;
+    let Some(target) = target else {
+        return Ok((Vec::new(), Vec::new()));
+    };
+    match install(target) {
+        Ok(files) => Ok((files, Vec::new())),
+        Err(error) => {
+            let name = match target {
+                SkillTarget::Codex => "codex",
+                SkillTarget::Claude => "claude",
+                SkillTarget::All => "all",
+            };
+            Ok((
+                Vec::new(),
+                vec![format!(
+                    "Profile saved. Skill installation failed: {error}. Retry with `mongodb-cli skills install --target {name}`."
+                )],
+            ))
+        }
+    }
 }
 
 pub async fn run_login(
@@ -444,7 +465,12 @@ fn prompt_setup(
 
 fn prompt_profile(config: &ConfigFile, selected_profile: Option<&str>) -> Result<String, AppError> {
     if let Some(name) = selected_profile {
-        validate_profile_name(name).map_err(AppError::validation)?;
+        if config.profiles.contains_key(name) {
+            validate_profile_name(name)
+        } else {
+            crate::config::validate_new_profile_name(name)
+        }
+        .map_err(AppError::validation)?;
         return Ok(name.to_owned());
     }
 
@@ -475,7 +501,7 @@ fn prompt_profile(config: &ConfigFile, selected_profile: Option<&str>) -> Result
         ProfileChoice::Create => prompt_io(
             cliclack::input("Profile name")
                 .default_input("default")
-                .validate(|value: &String| validate_profile_name(value))
+                .validate(|value: &String| crate::config::validate_new_profile_name(value))
                 .interact(),
         ),
     }
@@ -492,18 +518,13 @@ pub(crate) fn select_login_profile(
     if let Some(name) = &config.current_profile {
         return Ok(name.clone());
     }
-    if config.profiles.len() == 1 {
-        return Ok(config.profiles.keys().next().expect("one profile").clone());
-    }
     if config.profiles.is_empty() {
         return Err(AppError::config("no profiles are configured")
             .with_hint("Run `mongodb-cli init` or `mongodb-cli profile add <name>`"));
     }
     if !interactive {
-        return Err(
-            AppError::config("multiple profiles exist and none is selected")
-                .with_hint("Pass `--profile <name>` or run `mongodb-cli profile use <name>`"),
-        );
+        return Err(AppError::config("no current profile is selected")
+            .with_hint("Pass `--profile <name>` or run `mongodb-cli profile use <name>`"));
     }
 
     let mut prompt = cliclack::select("Which profile should receive the connection string?");
@@ -536,60 +557,61 @@ pub(crate) fn persist_credential(
     secret: &SecretString,
     update: impl FnOnce(&mut ConfigFile) -> Result<(), String>,
 ) -> Result<(), AppError> {
-    let previous_config = config.clone();
-    let secret_free = crate::config::is_secret_free(secret.expose_secret());
-    // The previous secret is only needed to roll back a store write.
-    let previous_secret = if secret_free {
-        None
+    let mut next = config.clone();
+    update(&mut next).map_err(AppError::validation)?;
+    if profile.ends_with("/atlas") {
+        // Atlas service-account JSON has its own account and must never change the MongoDB URI.
+        crate::credential_migration::save_login(
+            &mut next,
+            config_path,
+            store,
+            profile,
+            secret.expose_secret(),
+        )
+        .map_err(AppError::config)?;
     } else {
-        store.get(profile).map_err(AppError::config)?
-    };
-    if let Err(error) = update(config) {
-        *config = previous_config;
-        return Err(AppError::validation(error));
-    }
-    let Some(entry) = config.profiles.get_mut(profile) else {
-        *config = previous_config;
-        return Err(AppError::validation(format!(
-            "profile '{profile}' does not exist"
-        )));
-    };
-    entry.connection_in_config = secret_free;
-    if secret_free {
-        entry.target = Some(secret.expose_secret().to_owned());
-        if let Err(error) = config.save(config_path) {
-            *config = previous_config;
-            return Err(AppError::config(error));
-        }
-        let held_secret = previous_config
+        let entry = next
             .profiles
-            .get(profile)
-            .is_some_and(|previous| previous.target.is_some() && !previous.connection_in_config);
-        if held_secret {
-            // Best effort: the config file now takes precedence, so a stale secret is never read.
-            let _ = store.delete(profile);
+            .get_mut(profile)
+            .ok_or_else(|| AppError::config(format!("profile '{profile}' does not exist")))?;
+        let secret_free = crate::config::is_secret_free(secret.expose_secret());
+        entry.connection_in_config = secret_free;
+        if secret_free {
+            entry.target = Some(secret.expose_secret().to_owned());
+            next.credential_sources.remove(profile);
+            let held_secret = config
+                .profiles
+                .get(profile)
+                .is_some_and(|p| p.target.is_some() && !p.connection_in_config);
+            if held_secret {
+                let source = config
+                    .credential_sources
+                    .get(profile)
+                    .copied()
+                    .unwrap_or(config.credential_backend().map_err(AppError::config)?);
+                next.queue_cleanup(profile, source);
+            }
+            next.save(config_path).map_err(AppError::config)?;
+            if held_secret
+                && store.delete(profile).is_ok()
+                && store.get(profile).is_ok_and(|value| value.is_none())
+            {
+                next.pending_credential_cleanup.remove(profile);
+                // If the second save fails, the stored cleanup record is safe to retry.
+                let _ = next.save(config_path);
+            }
+        } else {
+            crate::credential_migration::save_login(
+                &mut next,
+                config_path,
+                store,
+                profile,
+                secret.expose_secret(),
+            )
+            .map_err(AppError::config)?;
         }
-        return Ok(());
     }
-    if let Err(error) = store.set(profile, secret.expose_secret()) {
-        *config = previous_config;
-        return Err(AppError::config(error));
-    }
-    if let Err(save_error) = config.save(config_path) {
-        *config = previous_config;
-        let rollback = match previous_secret {
-            Some(previous) => store.set(profile, &previous),
-            None => store.delete(profile),
-        };
-        return Err(AppError::config(match rollback {
-            Ok(()) => format!(
-                "failed to save configuration; the credential change was rolled back: {save_error}"
-            ),
-            Err(rollback_error) => format!(
-                "failed to save configuration ({save_error}) and failed to restore the previous credential ({rollback_error})"
-            ),
-        }));
-    }
+    *config = next;
     Ok(())
 }
 
@@ -739,5 +761,30 @@ mod tests {
         let oversized = vec![b'x'; 64 * 1024 + 1];
         let error = read_secret(&mut io::Cursor::new(oversized)).unwrap_err();
         assert!(error.message.contains("exceeds"));
+    }
+    #[test]
+    fn init_saves_before_optional_install_and_reports_an_independent_retry() {
+        let aborted = finish_setup(
+            || Err(AppError::config("failed to persist")),
+            Some(SkillTarget::All),
+            |_| panic!("must not install before the profile commits"),
+        );
+        assert!(aborted.is_err());
+        let saved = std::cell::Cell::new(false);
+        let (files, warnings) = finish_setup(
+            || {
+                saved.set(true);
+                Ok(())
+            },
+            Some(SkillTarget::Claude),
+            |_| {
+                assert!(saved.get());
+                Err("fixture denied write".into())
+            },
+        )
+        .unwrap();
+        assert!(files.is_empty());
+        assert!(warnings[0].contains("Profile saved"));
+        assert!(warnings[0].contains("skills install --target claude"));
     }
 }

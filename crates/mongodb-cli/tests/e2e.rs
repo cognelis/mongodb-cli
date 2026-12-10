@@ -688,9 +688,9 @@ fn run_limits_and_export_scenario(session: &Session<'_>, db: &str, directory: &P
     ] {
         let path = directory.join(format!("export-{format}.json"));
         std::fs::write(&path, "old export").unwrap();
-        let written = session.ok(
-            "read-only",
-            &[
+        let written = session
+            .command("read-only")
+            .args([
                 "documents",
                 "export",
                 db,
@@ -699,14 +699,17 @@ fn run_limits_and_export_scenario(session: &Session<'_>, db: &str, directory: &P
                 r#"[{"$sort": {"n": 1}}]"#,
                 "--format",
                 format,
-                "--out",
+                "--out-file",
                 path.to_str().unwrap(),
-            ],
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            written.status.success(),
+            "{}",
+            String::from_utf8_lossy(&written.stderr)
         );
-        assert_eq!(
-            written["data"],
-            json!({"path": path.display().to_string(), "documents": 150, "format": format})
-        );
+        assert!(written.stdout.is_empty());
         let file: Vec<Value> = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(file.len(), 150);
         assert_eq!(file[0]["n"], first, "{format}");

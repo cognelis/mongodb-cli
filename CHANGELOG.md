@@ -5,6 +5,49 @@ User-visible changes are recorded here. Versions follow the project policy in
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-11-30
+
+### Changed
+
+- Check all selected Skill destinations for unreadable managed files before replacing local edits.
+- Isolate custom configuration files by path for file, native keyring, and macOS security storage. The default configuration keeps its historical entries. Re-run `auth login` for old custom configurations (including `auth login --atlas` for Atlas). Ambiguous old entries remain untouched. File reads reject links and Unix files with non-private permissions.
+- Preserve existing credential backends per account when changing the default. Migrations verify destination reads, restore overwritten destination entries on failure, and retry deferred source cleanup. Existing config files remain readable.
+- Align bilingual zsh descriptions for configuration, authentication, profile management, and Skill commands, including their shared options and enum values.
+- Save the verified profile before optional Skill installation. A separate Skill installation failure now returns the active profile and a targeted retry command.
+- Inspect only regular managed Skill files and reject links or special files within the skill directory during installation or repair.
+
+## [0.11.0] - 2026-11-30
+
+### Changed
+
+- Standardize script output, profile selection, timeout and version flags. Running without arguments prints help. Output files create missing parent directories.
+- Add `--config-file PATH` for per-invocation settings and shell completion. Concurrent profile and credential changes in the same configuration directory are serialized.
+- Migration: use `data.profiles[].name` for profile names and `data.current` for the selected profile in `profile list` and `config show`. Use `--version` directly for the bare version. Existing configuration files remain readable.
+
+## [0.10.0] - 2026-11-30
+
+### Added
+
+- Choose English (default) or Chinese completion descriptions during `init`, or change them with `config set language en|zh`.
+
+## [0.9.1] - 2026-11-30
+
+### Fixed
+
+- Show each zsh completion candidate on its own line, including enum values and saved profiles.
+
+## [0.9.0] - 2026-11-30
+
+### Added
+
+- Atomically save ordinary command results or a full documents export with --out-file. Complete saved local profiles in zsh.
+
+## [0.8.0] - 2026-11-30
+
+### Added
+
+- Print the main or a named bundled Skill as Markdown with skill show or skills show. Add auth status and config use.
+
 ## [0.7.2] - 2026-11-29
 
 ### Changed

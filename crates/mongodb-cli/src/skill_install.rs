@@ -35,6 +35,8 @@ pub enum InstallStatus {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InstallResult {
+    pub bundled_version: &'static str,
+    pub installed_version: &'static str,
     pub agent: Agent,
     pub skill: String,
     pub path: String,
@@ -53,7 +55,11 @@ pub fn install(target: SkillTarget) -> Result<Vec<InstallResult>, String> {
 }
 
 pub fn status(target: SkillTarget) -> Result<Vec<StatusResult>, String> {
-    Ok(environment_targets(target)?
+    Ok(inspect_targets(&environment_targets(target)?))
+}
+
+fn inspect_targets(targets: &[InstallTarget]) -> Vec<StatusResult> {
+    targets
         .iter()
         .flat_map(|target| {
             SKILL_FILES
@@ -68,7 +74,7 @@ pub fn status(target: SkillTarget) -> Result<Vec<StatusResult>, String> {
                     inspect_skill(target.agent, skill, &target.directory.join(skill), &files)
                 })
         })
-        .collect())
+        .collect()
 }
 
 fn environment_targets(target: SkillTarget) -> Result<Vec<InstallTarget>, String> {
@@ -135,6 +141,15 @@ fn claude_target(home: &Path, claude_config: Option<&Path>) -> InstallTarget {
 }
 
 fn install_targets(targets: &[InstallTarget]) -> Result<Vec<InstallResult>, String> {
+    for skill in inspect_targets(targets) {
+        if let Some(relative) = skill.unreadable_files.first() {
+            let path = Path::new(&skill.path).join(relative);
+            return Err(format!(
+                "failed to read managed Skill file {}",
+                path.display()
+            ));
+        }
+    }
     targets
         .iter()
         .flat_map(|target| {
@@ -151,7 +166,10 @@ fn install_skill(
 ) -> Result<InstallResult, String> {
     let (skill, _, _) = files[0];
     let directory = target.directory.join(skill);
-    let skill_was_present = path_exists(&directory.join("SKILL.md"))?;
+    let skill_was_present = directory
+        .join("SKILL.md")
+        .try_exists()
+        .map_err(|e| path_error("inspect", &directory, &e))?;
     let mut changes = Vec::new();
 
     for &(_, relative_path, contents) in files {
@@ -159,7 +177,7 @@ fn install_skill(
             continue;
         }
         let path = directory.join(relative_path);
-        match fs::read(&path) {
+        match read_managed(&directory, relative_path, contents.len()) {
             Ok(existing) if existing == contents => {}
             Ok(_) => changes.push((path, contents)),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -189,6 +207,8 @@ fn install_skill(
     }
 
     Ok(InstallResult {
+        bundled_version: env!("CARGO_PKG_VERSION"),
+        installed_version: env!("CARGO_PKG_VERSION"),
         agent: target.agent,
         skill: skill.to_owned(),
         path: directory.to_string_lossy().into_owned(),
@@ -196,12 +216,30 @@ fn install_skill(
     })
 }
 
-fn path_exists(path: &Path) -> Result<bool, String> {
-    match fs::metadata(path) {
-        Ok(_) => Ok(true),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(path_error("inspect", path, &error)),
+/// Treat the selected agent's skills root as the base. Below it, only ordinary
+/// directories and regular files are managed, including when repairing a partial install.
+fn read_managed(directory: &Path, relative: &str, expected_len: usize) -> std::io::Result<Vec<u8>> {
+    let mut path = directory.to_owned();
+    for part in Path::new(relative).components() {
+        if !fs::symlink_metadata(&path)?.file_type().is_dir() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "managed Skill parent is not a directory",
+            ));
+        }
+        path.push(part);
     }
+    if !fs::symlink_metadata(&path)?.file_type().is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "managed Skill entry is not a regular file",
+        ));
+    }
+    let mut bytes = Vec::new();
+    fs::File::open(path)?
+        .take(expected_len as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
 fn atomic_write(path: &Path, contents: &[u8]) -> Result<(), String> {
@@ -297,21 +335,7 @@ fn inspect_skill(
         unreadable_files: Vec::new(),
     };
     for &(relative, expected) in files {
-        let path = directory.join(relative);
-        let contents = fs::metadata(&path).and_then(|metadata| {
-            if !metadata.is_file() {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::InvalidData,
-                    "not a regular file",
-                ));
-            }
-            // One extra byte detects larger edited files without reading unbounded content.
-            let mut bytes = Vec::new();
-            fs::File::open(&path)?
-                .take(expected.len() as u64 + 1)
-                .read_to_end(&mut bytes)?;
-            Ok(bytes)
-        });
+        let contents = read_managed(directory, relative, expected.len());
         match contents {
             Ok(bytes) => {
                 if relative == "SKILL.md" {
@@ -500,7 +524,7 @@ mod tests {
                         "agent": target.agent,
                         "skill": skill,
                         "path": target.directory.join(skill).to_str(),
-                        "status": "installed",
+                        "bundledVersion":env!("CARGO_PKG_VERSION"), "installedVersion":env!("CARGO_PKG_VERSION"), "status": "installed",
                     })
                 })
             })
@@ -508,7 +532,14 @@ mod tests {
         assert_eq!(value, json!(expected));
         assert_eq!(
             value[0].as_object().unwrap().keys().collect::<Vec<_>>(),
-            ["agent", "skill", "path", "status"]
+            [
+                "bundledVersion",
+                "installedVersion",
+                "agent",
+                "skill",
+                "path",
+                "status"
+            ]
         );
     }
 

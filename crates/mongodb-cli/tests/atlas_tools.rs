@@ -280,7 +280,14 @@ fn local_refusals_happen_before_docker() {
             "requires --yes",
         ),
         (
-            vec!["local", "deployments", "connect", "my.db"],
+            vec![
+                "--profile",
+                "_new",
+                "local",
+                "deployments",
+                "connect",
+                "my.db",
+            ],
             2,
             "validation",
             "profile names",

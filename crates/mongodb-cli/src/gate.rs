@@ -2,6 +2,8 @@
 //! credential flags of `auth login|logout` exist only while Atlas tools are enabled
 //! (`config set atlas-tools enabled` or `MONGODB_CLI_ATLAS_TOOLS`).
 
+use std::path::{Path, PathBuf};
+
 use clap::error::{ContextKind, ContextValue, ErrorKind};
 use clap::{Command, CommandFactory, FromArgMatches};
 
@@ -20,18 +22,36 @@ const GATED_FLAGS: [(&str, &[&str]); 2] = [
     ("logout", &["atlas"]),
 ];
 
+/// Atlas changes the parser's command tree, including help. Resolve the config flag before
+/// constructing that tree, then let Clap validate the complete invocation.
+pub fn config_file_hint() -> Option<PathBuf> {
+    let raw = clap_lex::RawArgs::new(std::env::args_os().skip(1));
+    let mut cursor = raw.cursor();
+    while let Some(arg) = raw.next(&mut cursor) {
+        if arg.is_escape() {
+            break;
+        }
+        if let Some((Ok("config-file"), inline)) = arg.to_long() {
+            return inline
+                .or_else(|| raw.next_os(&mut cursor))
+                .map(PathBuf::from);
+        }
+    }
+    None
+}
+
 /// Parse the process arguments against [`command`].
-pub fn try_parse() -> Result<Cli, clap::Error> {
-    let mut command = command();
+pub fn try_parse(config_file: Option<&Path>) -> Result<Cli, clap::Error> {
+    let mut command = command(config_file);
     let mut matches = command.try_get_matches_from_mut(std::env::args_os())?;
     Cli::from_arg_matches_mut(&mut matches).map_err(|error| error.format(&mut command))
 }
 
 /// The command tree for this invocation. The setting is resolved before parsing, so an
 /// unreadable config or an invalid override counts as disabled.
-pub fn command() -> Command {
+pub fn command(config_file: Option<&Path>) -> Command {
     let full = Cli::command();
-    if enabled() {
+    if enabled(config_file) {
         full
     } else {
         hide_gated_flags(without_gated_groups(&full))
@@ -40,9 +60,9 @@ pub fn command() -> Command {
 
 /// [`command`] for completion scripts. Their generators also list hidden arguments, so the gated
 /// flags are removed instead of hidden.
-pub fn completion_command() -> Command {
+pub fn completion_command(config_file: Option<&Path>) -> Command {
     let full = Cli::command();
-    if enabled() {
+    if enabled(config_file) {
         full
     } else {
         remove_gated_flags(without_gated_groups(&full))
@@ -51,26 +71,26 @@ pub fn completion_command() -> Command {
 
 /// Whether Atlas tools are enabled for this invocation; an unreadable config or an invalid
 /// override counts as disabled, as it does for parsing.
-pub fn enabled() -> bool {
-    resolve().unwrap_or(false)
+pub fn enabled(config_file: Option<&Path>) -> bool {
+    resolve(config_file).unwrap_or(false)
 }
 
 /// The refusal for a usage error that names a disabled group, such as `mongodb-cli local …`.
-pub fn disabled_group_error(error: &clap::Error) -> Option<AppError> {
+pub fn disabled_group_error(error: &clap::Error, config_file: Option<&Path>) -> Option<AppError> {
     let Some(ContextValue::String(name)) = error.get(ContextKind::InvalidSubcommand) else {
         return None;
     };
     if error.kind() != ErrorKind::InvalidSubcommand || !GATED_GROUPS.contains(&name.as_str()) {
         return None;
     }
-    Some(require_enabled().err().unwrap_or_else(disabled))
+    Some(require_enabled(config_file).err().unwrap_or_else(disabled))
 }
 
 /// Refuse a gated flag, such as `auth login --atlas`, while Atlas tools are disabled. An invalid
 /// override or an unreadable config is more useful than the generic refusal, so it is returned
 /// instead.
-pub fn require_enabled() -> Result<(), AppError> {
-    match resolve() {
+pub fn require_enabled(config_file: Option<&Path>) -> Result<(), AppError> {
+    match resolve(config_file) {
         Ok(true) => Ok(()),
         Ok(false) => Err(disabled()),
         Err(error) => Err(error),
@@ -82,11 +102,11 @@ fn disabled() -> AppError {
         .with_hint("enable them with `mongodb-cli config set atlas-tools enabled`")
 }
 
-fn resolve() -> Result<bool, AppError> {
+fn resolve(config_file: Option<&Path>) -> Result<bool, AppError> {
     if let Some(enabled) = atlas_tools_override().map_err(AppError::config)? {
         return Ok(enabled);
     }
-    Ok(ConfigFile::load(&config_path()?)
+    Ok(ConfigFile::load(&config_path(config_file)?)
         .map_err(AppError::config)?
         .atlas_tools)
 }
@@ -163,11 +183,11 @@ mod tests {
         let error = rebuilt
             .try_get_matches_from_mut(["mongodb-cli", "--output", "json", "local", "--help"])
             .unwrap_err();
-        assert!(disabled_group_error(&error).is_some());
+        assert!(disabled_group_error(&error, None).is_some());
         let error = rebuilt
             .try_get_matches_from_mut(["mongodb-cli", "documents", "fnd"])
             .unwrap_err();
-        assert!(disabled_group_error(&error).is_none());
+        assert!(disabled_group_error(&error, None).is_none());
         let matches = rebuilt
             .try_get_matches_from_mut(["mongodb-cli", "--profile", "p", "databases", "list"])
             .unwrap();

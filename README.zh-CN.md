@@ -25,6 +25,29 @@ mongodb-cli doctor --output json
 mongodb-cli databases list
 ```
 
+## 日常管理命令
+
+| 用途 | 命令 |
+|---|---|
+| 查看帮助或版本 | `help`、`help profile`、`version`、`--version` |
+| 初次配置和诊断 | `init`、`doctor` |
+| 管理连接配置 | `profile add/update/list/show/use/remove` |
+| 管理认证 | `auth status` 查看本地凭据来源，`auth check` 向服务验证身份。用 `auth login/logout` 保存或移除登录。 |
+| 管理配置文件 | `config path`、`config show`、`config use NAME`、`config set`（可设置的项目因 CLI 而异） |
+| 阅读或维护 Agent Skill | `skill show` 输出内置 Markdown；`skill status/install --target codex\|claude\|all` 检查或更新已安装的副本。也可以用复数 `skills`。 |
+
+命令前加 `mongodb-cli`。例如，首次登录前就能运行 `mongodb-cli skill show`。脚本可用 `mongodb-cli profile list --output json`，生成补全脚本可用 `mongodb-cli completion zsh`。
+
+`--config-file PATH` 为本次调用指定配置文件，优先于 `MONGODB_CLI_CONFIG`。脚本可从 `profile list` 和 `config show` 的 `data.current` 读取当前 profile，从 `data.profiles[]` 逐项读取 `name`。使用 `config set default-profile NAME` 选择默认 profile。新名称以 ASCII 字母或数字开头，可含字母、数字、点、下划线和连字符，长度最多 64 个字符。
+
+验证通过后，`init` 会先保存并启用 profile；若可选的 Skill 安装失败，回执会给出对应目标的重试命令。
+
+`documents export --out-file PATH` 将全部匹配的文档以 Extended JSON 数组写入文件，stdout 为空；使用 `--out PATH` 可另获导出数量等信息。
+
+使用 `--json` 输出 JSON 信封，`--output text` 输出终端视图，`--raw` 或 `--output raw` 输出数据本身，`--timeout-seconds N` 按秒指定超时。`--out-file PATH` 会创建父目录并原子替换目标。补全脚本和 Skill Markdown 始终写作纯文本。
+
+阅读专用 Skill 可用 `mongodb-cli skill show mongodb-cli-query-optimizer`。
+
 ### 脚本速查
 
 | 命令 | 脚本读取的结果 |
@@ -71,7 +94,9 @@ mongodb-cli --profile prod doctor --output json
 | `security`（macOS） | 系统 `/usr/bin/security` 访问同一登录钥匙串，可按条目选择“始终允许”。 |
 | `file` | 配置文件旁的 `credentials.toml`，明文且仅当前用户可读，交互切换时需要确认。 |
 
-通过 `config set credential-store <store>` 选择存储，加 `--migrate` 迁移已有条目。`MONGODB_CLI_CREDENTIAL_STORE` 可临时覆盖配置。无用户信息和敏感选项的连接串（如 `mongodb://localhost:27017`）直接保存在配置中，`doctor` 会显示其来源。
+更改 `credential-store` 会为新 profile 设置默认后端。已有账号保留原存储引用，可加 `--migrate` 迁移。迁移会逐项读回新凭据，统一保存引用后才清理源端；若出现待清理提示，重新执行同一条带 `--migrate` 的命令。回执包含 `data.credentialStore` 和 `data.migrated`。尚无已保存来源的账号可使用环境变量指定存储后端。 MongoDB 分别处理数据库连接串和 Atlas 服务账号，无敏感信息的连接串可保存在配置文件中。
+
+系统默认配置沿用既有的钥匙串服务和 `credentials.toml`。通过 `--config-file` 或 `MONGODB_CLI_CONFIG` 选择的自定义配置按完整路径隔离钥匙串和本地凭据文件，即使两个配置位于同目录且 profile 同名，也可分别登录和退出。复制、移动或重命名配置后会使用独立存储。升级前使用共享存储的自定义配置，需要逐个执行 `mongodb-cli --config-file PATH --profile NAME auth login` 重新保存含密钥的账号。Atlas 服务账号还需执行 `auth login --atlas`。旧共享凭据保留原样。Unix 下仅读取当前用户拥有、组和其他用户均无权限的普通文件。符号链接会被拒绝。
 
 ## 连接诊断
 
@@ -427,21 +452,25 @@ Claude Code：
 
 ## Shell 补全
 
-当前 zsh 会话可直接加载：
+要让新开的 zsh 都能用 Tab 补全，先把脚本保存到自己的补全目录：
 
 ```zsh
-autoload -Uz compinit && compinit
-source <(mongodb-cli completion zsh)
+mkdir -p ~/.zsh/completions && mongodb-cli completion zsh --out-file ~/.zsh/completions/_mongodb-cli
 ```
 
-持久化时，把生成的文件放到已有的 `fpath` 目录中，例如：
+如果这个目录还没加入 `fpath`，在 `${ZDOTDIR:-$HOME}/.zshrc` 里加入下面这行，放在已有的 `compinit` 或调用它的框架之前：
 
 ```zsh
-mkdir -p ~/.zfunc
-mongodb-cli completion zsh > ~/.zfunc/_mongodb-cli
+fpath=(~/.zsh/completions $fpath)
 ```
 
-如果目录是新建的，需先让 `fpath` 包含它，再运行 `compinit`。升级 CLI 或修改 Atlas 工具开关后，重新生成并加载补全。还支持 bash、fish、PowerShell 和 elvish。按 Tab 时不会访问数据库。
+如果启动文件还没有初始化补全，就在下一行加上 `autoload -Uz compinit && compinit`。新开 zsh，输入 `mongodb-cli profile li` 再按 Tab，应补全为 `list`。如果缓存漏掉了新脚本，在这个终端运行一次 `autoload -Uz compinit && compinit` 即可刷新。升级 CLI 或修改 Atlas 工具开关后，重新生成脚本。脚本只包含已启用的命令和选项。
+
+只想在当前 zsh 临时使用时，执行 `autoload -Uz compinit && compinit`，再执行 `source <(mongodb-cli completion zsh)`。也支持为 bash、fish、powershell 和 elvish 生成脚本。
+
+补全说明默认使用英文。在 `mongodb-cli init` 中可以选择英文或中文，也可以随时运行 `mongodb-cli config set language zh` 切换到中文。用 `en` 切回英文，用 `mongodb-cli config show` 查看当前设置。该设置适用于此 CLI 的所有 profile。
+
+zsh 从本地读取已保存的 profile 名称，按 Tab 时不会访问数据库。
 
 ## MongoDB MCP 工具映射
 
@@ -528,6 +557,8 @@ CLI 使用官方 MongoDB Rust 驱动 3.x 和 rustls。端到端测试使用 Mong
 [变更记录](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md) · [发布指南](docs/releasing.md) · [贡献者](CONTRIBUTORS.md)
 
 ## 离线预览与文件导出
+
+documents find 导出指定页。用 documents export app events --out-file events.json 可以流式导出全部匹配文档。
 
 离线生成请求计划。
 

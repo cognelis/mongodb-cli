@@ -69,7 +69,7 @@ def build(target: str, output: Path) -> None:
         environment.pop("MONGODB_CLI_ACCESS", None)
         environment["MONGODB_CLI_CONFIG"] = str(Path(temporary) / "empty.toml")
         actual = subprocess.check_output([str(executable), "--version"], env=environment, text=True).strip()
-        if actual != f"mongodb-cli {version}":
+        if actual != version:
             raise ValueError(f"binary version mismatch: {actual}")
         result = subprocess.run([str(executable), "--output", "json", "documents", "find"], env=environment, capture_output=True, text=True)
     if result.returncode != 2 or result.stdout or json.loads(result.stderr)["error"]["code"] != "validation":
