@@ -1,8 +1,8 @@
 ---
-version: 0.12.0
 name: mongodb-cli-qe-size-estimation
 license: Apache-2.0
 metadata:
+  cli-version: 0.13.0
   version: "1.0.0"
 description: Estimate the storage and memory impact of Queryable Encryption (QE) on encrypted fields, optionally reading the server version and document count with the mongodb-cli executable. Not for Client-Side Field Level Encryption (CSFLE). If the MongoDB MCP server is configured and mongodb-cli was not requested, use the official mongodb-qe-size-estimation skill.
 ---

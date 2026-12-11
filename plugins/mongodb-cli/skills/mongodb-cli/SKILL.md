@@ -1,10 +1,13 @@
 ---
-version: 0.12.0
 name: mongodb-cli
 description: Load this before running any mongodb-cli command - it holds the profile rules (test vs production), page caps, and output shapes that --help lacks. Covers MongoDB databases, collections, documents (count, find, aggregate, export), schemas, indexes, explain plans, and guarded writes. Use it for MongoDB data questions and scripts; when the MongoDB MCP server is configured, prefer its tools.
+metadata:
+  cli-version: 0.13.0
 ---
 
 # MongoDB CLI
+
+Run `mongodb-cli skills targets` for local installation roots. Use `skills install --target agents` for the shared directory, `--target claude` for Claude Code, or `--dir ROOT` for a project or custom skills root. Do not combine `--dir` with `--target`. Preview changes with `skills install --dry-run` using the same selection. Check `skills status` before replacing local edits. The default (`all` or `both`) keeps the Codex and Claude destinations.
 
 Read the bundled instructions offline with `mongodb-cli skill show`. Inspect standalone installations with `mongodb-cli skill status`; use `skill install` when a refresh is intended.
 
@@ -22,7 +25,7 @@ When working with `--config-file PATH`, use that same path for login, data opera
 
 `skills status` reports `current`, `different`, `missing` (no SKILL.md), or `unreadable`. It returns installed and bundled versions, paths, and relative file lists without printing file contents. Exit 0 means inspection completed, even if files differ; inspect `data[].status` for alignment.
 
-Repair an intended installation with `skills install --target codex` or `--target claude`, and check the same target again. The installer updates bundled files and preserves unrelated files. An unreadable managed path, symbolic link, or non-regular file needs the user's attention before a repair. The install receipt identifies the Skill, agent, path, bundled version, and installed version. A second identical installation reports `unchanged`.
+Repair an intended installation with `skills install --target NAME` or `skills install --dir ROOT`, then check the same target again. The installer updates bundled files and preserves unrelated files. An unreadable managed path, symbolic link, or non-regular file needs the user's attention before a repair. The install receipt identifies the Skill, agent, path, bundled version, and installed version. A second identical installation reports `unchanged`.
 
 Changing the default credential store preserves existing account references. To move credentials, use `config set credential-store STORE --migrate` when the user requests it. Read `data.migrated` and `meta.warnings`, and repeat the same command if source cleanup is pending. Do not print or manually copy credential contents.
 
@@ -40,7 +43,7 @@ For read composition, `documents find|count --dry-run` validates input shape and
 
 ## Doctor version checks
 
-When invoking `doctor`, set `MONGODB_CLI_SKILL` to the `version` in this loaded
+When invoking `doctor`, set `MONGODB_CLI_SKILL` to `metadata.cli-version` in this loaded
 file's frontmatter. Do not infer it from the installed CLI's version: the agent
 may still have an older Skill in context. Without this handshake, doctor can
 inspect installed files but cannot know which Skill the agent loaded.
@@ -238,7 +241,9 @@ mongodb-cli completion <bash|elvish|fish|powershell|zsh>
 mongodb-cli init
 mongodb-cli doctor
 mongodb-cli config path|show|set
-mongodb-cli skills install [--target all|codex|claude]
+mongodb-cli skills show|targets
+mongodb-cli skills status [--target NAME | --dir ROOT]
+mongodb-cli skills install [--target NAME | --dir ROOT] [--dry-run]
 mongodb-cli auth login|check|logout
 mongodb-cli profile add|update|list|show|use|remove
 mongodb-cli server info|logs

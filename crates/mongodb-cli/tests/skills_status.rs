@@ -242,3 +242,103 @@ fn all_targets_are_checked_before_replacing_local_edits() {
     assert_eq!(fs::read_to_string(edited).unwrap(), "local edits");
     assert!(unreadable.is_dir());
 }
+
+#[test]
+fn target_catalog_aliases_and_exclusive_custom_root() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let run = |args: &[&str]| -> Value {
+        let output = cli(home).args(args).assert().success();
+        serde_json::from_slice(&output.get_output().stdout).unwrap()
+    };
+    let catalog = run(&["targets"]);
+    let rows = catalog["data"].as_array().unwrap();
+    assert_eq!(catalog["command"], "skills.targets");
+    for (name, root) in [
+        ("agents", ".agents/skills"),
+        ("cursor", ".agents/skills"),
+        ("codex", ".agents/skills"),
+        ("claude", "custom-claude/skills"),
+        ("trae-cn", ".trae-cn/skills"),
+        ("antigravity", ".gemini/config/skills"),
+    ] {
+        let row = rows.iter().find(|r| r["target"] == name).unwrap();
+        assert_eq!(row["path"], home.join(root).to_string_lossy().as_ref());
+    }
+    assert_eq!(status(home, "both").len(), COUNT * 2);
+    assert!(!home.join(".agents").exists());
+    let dir = home.join("project with spaces/custom");
+    let path = dir.to_str().unwrap();
+    cli(home)
+        .args(["install", "--dir", path, "--target", "all"])
+        .assert()
+        .code(2);
+    cli(home).args(["install", "--dir", ""]).assert().code(2);
+    let plan = run(&["install", "--dir", path, "--dry-run"]);
+    assert_eq!(plan["command"], "skills.plan");
+    assert_eq!(plan["data"][0]["status"], "missing");
+    assert!(!dir.exists());
+    assert_eq!(
+        run(&["install", "--dir", path])["data"]
+            .as_array()
+            .unwrap()
+            .len(),
+        COUNT
+    );
+    assert!(dir.join(APP).join("SKILL.md").is_file());
+    assert!(!dir.join(APP).join("agents/openai.yaml").exists());
+    assert_eq!(
+        run(&["status", "--dir", path])["data"][0]["agent"],
+        "custom"
+    );
+    assert_eq!(
+        run(&["install", "--dir", path])["data"][0]["status"],
+        "unchanged"
+    );
+    run(&["install", "--target", "gemini"]);
+    assert!(
+        home.join(".agents/skills")
+            .join(APP)
+            .join("agents/openai.yaml")
+            .is_file()
+    );
+    assert!(
+        status(home, "codex")
+            .iter()
+            .all(|r| r["status"] == "current")
+    );
+    assert!(!home.join("custom-claude").exists());
+    run(&["install", "--target", "trae-cn"]);
+    assert!(
+        home.join(".trae-cn/skills")
+            .join(APP)
+            .join("SKILL.md")
+            .is_file()
+    );
+}
+
+#[test]
+fn refuses_conflicting_target_manifests_before_install() {
+    let home = tempfile::tempdir().unwrap();
+    cli(home.path())
+        .env("CLAUDE_CONFIG_DIR", home.path().join(".agents"))
+        .arg("install")
+        .assert()
+        .failure();
+    assert!(!home.path().join(".agents").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn rejects_a_linked_custom_root_even_when_the_skill_is_missing() {
+    let home = tempfile::tempdir().unwrap();
+    let external = tempfile::tempdir().unwrap();
+    let root = home.path().join("link");
+    std::os::unix::fs::symlink(external.path(), &root).unwrap();
+    cli(home.path())
+        .args(["install", "--dir"])
+        .arg(&root)
+        .assert()
+        .failure();
+    assert!(!external.path().join(APP).exists());
+}

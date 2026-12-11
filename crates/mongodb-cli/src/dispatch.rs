@@ -74,7 +74,14 @@ impl From<ClientError> for AppError {
 }
 
 pub async fn run(cli: &Cli) -> Result<DispatchResult, AppError> {
-    if cli.dry_run {
+    if cli.dry_run
+        && !matches!(
+            &cli.command,
+            Command::Skills {
+                command: SkillsCommand::Install { .. }
+            }
+        )
+    {
         if !matches!(
             &cli.command,
             Command::Documents {
@@ -160,22 +167,32 @@ pub async fn run(cli: &Cli) -> Result<DispatchResult, AppError> {
             return Ok(local("skills.show", json!(markdown)));
         }
         Command::Skills {
-            command: SkillsCommand::Status { target },
+            command: SkillsCommand::Targets,
         } => {
-            let results = crate::skill_install::status(*target).map_err(AppError::config)?;
             return Ok(local(
-                "skills.status",
-                serde_json::to_value(results).expect("Skill status is serializable"),
+                "skills.targets",
+                json!(crate::skill_install::targets().map_err(AppError::config)?),
             ));
         }
         Command::Skills {
-            command: SkillsCommand::Install { target },
+            command: SkillsCommand::Install { target, dir },
+        } if !cli.dry_run => {
+            let results =
+                crate::skill_install::install(*target, dir.as_deref()).map_err(AppError::config)?;
+            return Ok(local("skills.install", json!(results)));
+        }
+        Command::Skills {
+            command: SkillsCommand::Status { target, dir } | SkillsCommand::Install { target, dir },
         } => {
-            let results = crate::skill_install::install(*target).map_err(AppError::config)?;
+            let results =
+                crate::skill_install::status(*target, dir.as_deref()).map_err(AppError::config)?;
             return Ok(local(
-                "skills.install",
-                serde_json::to_value(results)
-                    .expect("Skill installer result paths are guaranteed strings"),
+                if cli.dry_run {
+                    "skills.plan"
+                } else {
+                    "skills.status"
+                },
+                json!(results),
             ));
         }
         // Reaching these means Atlas tools are enabled; the parser leaves them out otherwise.

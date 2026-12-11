@@ -34,7 +34,7 @@ class ReleaseWorkflowTest(unittest.TestCase):
             files[path] = json.dumps({"name": "mongodb-cli", "version": "0.1.0", "description": "keep me"}) + '\n'
         files[RELEASE.NPM_MANIFEST] = json.dumps({"name": "@cognelis/mongodb-cli", "version": "0.1.0"}) + '\n'
         for path in RELEASE.SKILLS:
-            files[path] = "---\nversion: 0.1.0\n---\nTest Skill\n"
+            files[path] = "---\nmetadata:\n  cli-version: 0.1.0\n---\nTest Skill\n"
         for name, contents in files.items():
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)

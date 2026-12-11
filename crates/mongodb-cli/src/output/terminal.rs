@@ -322,6 +322,7 @@ fn ordered_keys<'a>(command: &str, keys: impl Iterator<Item = &'a str>) -> Vec<&
             "target",
             "current_profile",
         ],
+        "skills.targets" => &["target", "path"],
         "skills.install" => &["agent", "skill", "status", "path"],
         "databases.list" => &["name", "sizeOnDisk", "empty"],
         "collections.list" => &["name", "type"],

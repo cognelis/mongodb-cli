@@ -1,9 +1,9 @@
 ---
-version: 0.12.0
 name: mongodb-cli-search-and-ai
 description: Build Atlas Search (full-text, autocomplete, fuzzy, facets), Vector Search (embeddings, RAG), and hybrid search with the mongodb-cli executable, including contains-style or case-insensitive text matching across fields. If the MongoDB MCP server is configured and mongodb-cli was not requested, use the official mongodb-search-and-ai skill.
 license: Apache-2.0
 metadata:
+  cli-version: 0.13.0
   version: "1.0.0"
 ---
 

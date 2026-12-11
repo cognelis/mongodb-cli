@@ -1,9 +1,9 @@
 ---
-version: 0.12.0
 name: mongodb-cli-setup
 description: Set up the mongodb-cli executable - named profiles and their descriptions, read-only or read-write access, the credential store (keychain, security, or file, including repeated keychain prompts), Atlas credentials, Atlas Local in Docker, and doctor. For configuring the MongoDB MCP server, or when it is configured and mongodb-cli was not requested, use the official mongodb-mcp-setup skill.
 license: Apache-2.0
 metadata:
+  cli-version: 0.13.0
   version: "1.0.0"
 ---
 

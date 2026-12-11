@@ -34,7 +34,7 @@ mongodb-cli databases list
 | Manage a profile | `profile add/update/list/show/use/remove` |
 | Check authentication | `auth status` inspects local settings. `auth check` verifies identity with the service. Use `auth login/logout` to manage the saved credential. |
 | Inspect configuration | `config path`, `config show`, `config use NAME`, `config set` (settings vary by CLI) |
-| Read or maintain the Agent Skill | `skill show` prints bundled Markdown. `skill status/install --target codex\|claude\|all` inspects or refreshes installed copies. The plural `skills` works too. |
+| Read or maintain the Agent Skill | `skill show` prints bundled Markdown. `skill status/install --target NAME` inspects or refreshes installed copies. The plural `skills` works too. |
 
 Prefix each command with `mongodb-cli`. For example, `mongodb-cli skill show` works before login. Use `mongodb-cli profile list --output json` in a script and `mongodb-cli completion zsh` for shell completion.
 
@@ -462,7 +462,27 @@ mongodb-cli --output json knowledge search "vector search pre-filters" --limit 3
 
 ## Agent skills
 
-The executable embeds nine Agent Skills and installs them for Codex and Claude Code:
+The default installs to the shared `~/.agents/skills/` directory and Claude Code’s `~/.claude/skills/`. Both `all` and `both` select just these two destinations. Set `CLAUDE_CONFIG_DIR` to use its `skills/` subdirectory for Claude. The `skill` alias also works.
+
+```sh
+mongodb-cli skills targets
+mongodb-cli skills install --target agents --dry-run
+mongodb-cli skills install --target agents
+mongodb-cli skills install --target trae-cn
+mongodb-cli skills install --dir "$PWD/.agents/skills"
+mongodb-cli skills status --dir "$PWD/.agents/skills" --json
+```
+
+- `agents`, `codex`, `cursor`, `gemini`, `copilot`, `opencode`, `kimi` and `qwen` share a directory. Other local agents that read this directory can see the same files. `skills targets` lists names and resolved roots without probing for installed clients.
+- `claude`, `antigravity`, `trae`, `trae-cn`, `codebuddy`, `hermes`, `qoder` and `windsurf` use dedicated directories. Select them individually when needed to avoid duplicate discovery.
+- `--dir ROOT` writes only to `<skill-name>/` under that root. Relative paths work. Omit `--target` and pass the same root again to check or refresh it.
+- `skills install --dry-run` compares files without installing them. Its JSON command is `skills.plan`. Review differences before dropping `--dry-run`. Installation replaces edited managed files and preserves extra files. Reload the agent afterward. `current` means the files match the bundle.
+
+The bundle records its CLI version in `metadata.cli-version`. Older copies with a top-level `version` remain readable.
+
+Shared targets include `agents/openai.yaml`. Dedicated and custom targets omit it. If the Claude and shared roots coincide, separate the paths or select one target.
+
+The executable embeds nine Agent Skills and installs each in its own subdirectory.
 
 | Skill | Purpose |
 | --- | --- |
@@ -511,7 +531,7 @@ version overview; this command provides per-file installation detail.
 ```sh
 # Install for both Codex and Claude Code (default)
 mongodb-cli skills install
-# Install only for Codex
+# Use the shared root via the codex alias
 mongodb-cli skills install --target codex
 # Install only for Claude Code
 mongodb-cli skills install --target claude
@@ -558,7 +578,9 @@ completion <bash|elvish|fish|powershell|zsh>
 init
 doctor
 config path|show|set
-skills install [--target all|codex|claude]
+skills targets
+skills install [--target NAME | --dir ROOT] [--dry-run]
+skills status [--target NAME | --dir ROOT]
 auth login|check|logout
 profile add|update|list|show|use|remove
 server info|logs

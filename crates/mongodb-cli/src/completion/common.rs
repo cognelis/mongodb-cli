@@ -1,4 +1,5 @@
-use crate::args::Language;
+use crate::args::{Language, SkillTarget};
+use clap::ValueEnum;
 use clap::{
     Arg, Command,
     builder::{PossibleValue, PossibleValuesParser},
@@ -59,9 +60,20 @@ fn label(context: &str, token: &str, language: Language) -> Option<&'static str>
         ("output", "raw") => ("JSON payload", "JSON 数据"),
         ("output", "table") => ("Table", "表格"),
         ("output", "text") => ("Text", "文本"),
-        ("target", "all") => ("Codex and Claude Code", "Codex 和 Claude Code"),
-        ("target", "codex") => ("Codex only", "仅 Codex"),
+        ("skills", "targets") => (
+            "List Skill targets and directories",
+            "列出 Skill 目标和目录",
+        ),
+        ("flags", "--dir") => ("Choose a skills root directory", "指定 Skill 根目录"),
+        ("target", "all" | "both") => ("Shared skills and Claude Code", "共享目录和 Claude Code"),
         ("target", "claude") => ("Claude Code only", "仅 Claude Code"),
+        ("target", name) => {
+            if SkillTarget::from_str(name, false).ok()?.shared() {
+                ("Shared skills directory", "共享 Skill 目录")
+            } else {
+                ("Dedicated skills directory", "专属 Skill 目录")
+            }
+        }
         ("credential-store", "security") => (
             "macOS keychain via security",
             "通过 security 访问 macOS 钥匙串",
@@ -72,11 +84,19 @@ fn label(context: &str, token: &str, language: Language) -> Option<&'static str>
 }
 
 fn menu_arg(mut arg: Arg, context: &str, lang: Language) -> Arg {
-    let long = arg.get_long();
-    let group = match (long, context, arg.get_id().as_str()) {
+    let long = arg.get_long().map(str::to_owned);
+    let group = match (long.as_deref(), context, arg.get_id().as_str()) {
         (Some("output"), _, _) => Some(("output", &["auto", "json", "raw", "table", "text"][..])),
         (Some("target"), "skills.status" | "skills.install", _) => {
-            Some(("target", &["all", "codex", "claude"][..]))
+            let choices = SkillTarget::value_variants()
+                .iter()
+                .filter_map(|item| item.to_possible_value())
+                .map(|v| {
+                    let help = label("target", v.get_name(), lang).expect("completion label");
+                    v.help(help)
+                });
+            arg = arg.value_parser(PossibleValuesParser::new(choices));
+            None
         }
         (None, "config.set.language", "value") => Some(("language", &["en", "zh"][..])),
         (None, "config.set.credential-store", "value") => {
@@ -84,7 +104,7 @@ fn menu_arg(mut arg: Arg, context: &str, lang: Language) -> Arg {
         }
         _ => None,
     };
-    if let Some(name) = long {
+    if let Some(name) = long.as_deref() {
         let token = if name == "timeout" {
             "--timeout-seconds".to_owned()
         } else {

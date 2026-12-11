@@ -1,10 +1,10 @@
 ---
-version: 0.12.0
 name: mongodb-cli-query-optimizer
 description: Find and fix slow MongoDB queries with the mongodb-cli executable - explain plans, index recommendations, Performance Advisor, and slow-query logs. Use only for performance, indexing, or slow-query requests, not for writing ordinary queries. If the MongoDB MCP server is configured and mongodb-cli was not requested, use the official mongodb-query-optimizer skill.
 compatibility: 'Requires the mongodb-cli executable. Uses indexes list and explain when a profile connects to the deployment; uses Atlas Performance Advisor (atlas clusters advisor) when Atlas tools are enabled and the profile has Atlas service-account credentials. Without either, suggest indexes from query shape only. User creates indexes in Atlas or migrations unless tooling allows otherwise.'
 license: Apache-2.0
 metadata:
+  cli-version: 0.13.0
   version: "1.0.0"
 ---
 

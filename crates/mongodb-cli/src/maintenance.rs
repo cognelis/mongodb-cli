@@ -167,7 +167,10 @@ pub(crate) fn skill_version(text: &str) -> Option<&str> {
         if line.trim() == "---" {
             return found;
         }
-        if let Some(value) = line.strip_prefix("version:") {
+        if let Some(value) = line
+            .strip_prefix("version:")
+            .or_else(|| line.strip_prefix("  cli-version:"))
+        {
             if found.is_some() {
                 return None;
             }

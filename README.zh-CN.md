@@ -34,7 +34,7 @@ mongodb-cli databases list
 | 管理连接配置 | `profile add/update/list/show/use/remove` |
 | 管理认证 | `auth status` 查看本地凭据来源，`auth check` 向服务验证身份。用 `auth login/logout` 保存或移除登录。 |
 | 管理配置文件 | `config path`、`config show`、`config use NAME`、`config set`（可设置的项目因 CLI 而异） |
-| 阅读或维护 Agent Skill | `skill show` 输出内置 Markdown；`skill status/install --target codex\|claude\|all` 检查或更新已安装的副本。也可以用复数 `skills`。 |
+| 阅读或维护 Agent Skill | `skill show` 输出内置 Markdown；`skill status/install --target NAME` 检查或更新已安装的副本。也可以用复数 `skills`。 |
 
 命令前加 `mongodb-cli`。例如，首次登录前就能运行 `mongodb-cli skill show`。脚本可用 `mongodb-cli profile list --output json`，生成补全脚本可用 `mongodb-cli completion zsh`。
 
@@ -399,6 +399,26 @@ mongodb-cli --output json knowledge search "vector search pre-filters" --limit 3
 
 ## Agent Skills 和插件
 
+默认安装到共享目录 `~/.agents/skills/` 和 Claude Code 的 `~/.claude/skills/`。`all` 与 `both` 都只选这两处。设置 `CLAUDE_CONFIG_DIR` 后，Claude 副本改用该目录下的 `skills/`。`skill` 和 `skills` 两种命令写法都可用。
+
+```sh
+mongodb-cli skills targets
+mongodb-cli skills install --target agents --dry-run
+mongodb-cli skills install --target agents
+mongodb-cli skills install --target trae-cn
+mongodb-cli skills install --dir "$PWD/.agents/skills"
+mongodb-cli skills status --dir "$PWD/.agents/skills" --json
+```
+
+- `agents`、`codex`、`cursor`、`gemini`、`copilot`、`opencode`、`kimi` 和 `qwen` 等名称共用一个目录。其他读取该目录的本地 Agent 也能看到这些文件。`skills targets` 列出每个名称和解析后的根目录，不检测客户端是否已安装。
+- `claude`、`antigravity`、`trae`、`trae-cn`、`codebuddy`、`hermes`、`qoder`、`windsurf` 各用专属目录。按需指定，避免在同一客户端中重复加载。
+- `--dir ROOT` 只写指定根目录下的 `<Skill 名>/`，可以使用相对路径。不要同时传 `--target`。检查或更新自定义目录时需再次指定该路径。
+- `skills install --dry-run` 只比较文件，JSON 命令名为 `skills.plan`。确认差异后，去掉 `--dry-run` 执行安装。安装会替换有改动的托管文件，保留额外文件。`current` 只说明内容匹配，更新后请重新加载 Agent。
+
+随包版本写在 `metadata.cli-version` 中，旧副本的顶层 `version` 仍可读取。
+
+共享目标带有 `agents/openai.yaml`。专属目录和自定义目录省略此文件。共享和 Claude 目录重合时，请拆分路径或只选择一个目标。
+
 程序内嵌九个 Skill：
 
 | Skill | 用途 |
@@ -429,7 +449,7 @@ mongodb-cli skills status --target claude --output json
 ```sh
 # 默认安装到 Codex 和 Claude Code
 mongodb-cli skills install
-# 只安装到 Codex
+# 安装到共享目录
 mongodb-cli skills install --target codex
 # 只安装到 Claude Code
 mongodb-cli skills install --target claude

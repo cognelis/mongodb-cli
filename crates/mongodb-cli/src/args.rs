@@ -225,6 +225,8 @@ pub enum Command {
 
 #[derive(Clone, Debug, Subcommand)]
 pub enum SkillsCommand {
+    /// List Skill targets and directories.
+    Targets,
     /// Print the bundled Skill as Markdown, offline.
     Show {
         /// Bundled Skill directory name.
@@ -236,21 +238,84 @@ pub enum SkillsCommand {
         /// Choose which agent installations to inspect.
         #[arg(long, value_enum, default_value_t = SkillTarget::All)]
         target: SkillTarget,
+        /// Choose a skills root directory.
+        #[arg(long, conflicts_with = "target", value_hint = clap::ValueHint::DirPath, value_parser = skill_directory)]
+        dir: Option<PathBuf>,
     },
     /// Install or update agent skills.
     Install {
         /// Choose which agents receive the skills.
         #[arg(long, value_enum, default_value_t = SkillTarget::All)]
         target: SkillTarget,
+        /// Choose a skills root directory.
+        #[arg(long, conflicts_with = "target", value_hint = clap::ValueHint::DirPath, value_parser = skill_directory)]
+        dir: Option<PathBuf>,
     },
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, ValueEnum)]
+fn skill_directory(value: &str) -> Result<PathBuf, String> {
+    if value.trim().is_empty() {
+        return Err("expected a nonempty skills root".into());
+    }
+    std::path::absolute(value).map_err(|e| e.to_string())
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, ValueEnum, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum SkillTarget {
     #[default]
     All,
+    Both,
+    Agents,
     Codex,
+    Cursor,
+    Gemini,
+    Copilot,
+    Opencode,
+    Kimi,
+    Qwen,
+    Cline,
+    Kiro,
+    Zed,
+    Junie,
+    Amp,
+    Droid,
+    Kilo,
+    Pi,
+    Openclaw,
+    Devin,
     Claude,
+    Antigravity,
+    TraeCn,
+    Trae,
+    Codebuddy,
+    Hermes,
+    Qoder,
+    Windsurf,
+    #[value(skip)]
+    Custom,
+}
+
+impl SkillTarget {
+    pub fn directory(self) -> &'static str {
+        match self {
+            Self::Claude => ".claude/skills",
+            Self::Antigravity => ".gemini/config/skills",
+            Self::TraeCn => ".trae-cn/skills",
+            Self::Trae => ".trae/skills",
+            Self::Codebuddy => ".codebuddy/skills",
+            Self::Hermes => ".hermes/skills",
+            Self::Qoder => ".qoder/skills",
+            Self::Windsurf => ".codeium/windsurf/skills",
+            Self::All | Self::Both | Self::Custom => unreachable!("not a named directory"),
+            _ => ".agents/skills",
+        }
+    }
+
+    pub fn shared(self) -> bool {
+        !matches!(self, Self::All | Self::Both | Self::Custom)
+            && self.directory() == ".agents/skills"
+    }
 }
 
 #[derive(Clone, Debug, Subcommand)]

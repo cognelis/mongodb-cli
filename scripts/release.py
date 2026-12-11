@@ -117,7 +117,7 @@ def skill_version(text: str) -> re.Match:
     frontmatter = re.match(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|$)", text, re.DOTALL)
     if not frontmatter:
         raise ReleaseError("Skill requires YAML frontmatter")
-    matches = list(re.compile(r"^version: (?P<value>[^\r\n]+)$", re.MULTILINE).finditer(text, 0, frontmatter.end()))
+    matches = list(re.compile(r"^  cli-version: (?P<value>[^\r\n]+)$", re.MULTILINE).finditer(text, 0, frontmatter.end()))
     if len(matches) != 1:
         raise ReleaseError("Skill requires exactly one version field")
     version_tuple(matches[0].group("value"))
