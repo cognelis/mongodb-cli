@@ -142,14 +142,14 @@ jobs:
         run: |
           if gh release view "$RELEASE_TAG" --json isDraft > "$RUNNER_TEMP/release.json"; then
             if node -e 'process.exit(require(process.argv[1]).isDraft ? 0 : 1)' "$RUNNER_TEMP/release.json"; then
-              gh release upload "$RELEASE_TAG" dist/release/mongodb-cli-* dist/release/checksums.txt dist/release/LICENSE --clobber
+              gh release upload "$RELEASE_TAG" dist/release/mongodb-cli-* dist/release/checksums.txt dist/release/LICENSE dist/release/THIRD_PARTY_NOTICES.md --clobber
               gh release edit "$RELEASE_TAG" --draft=false --notes-file dist/release/notes.md
             else
               echo "Published release exists; preserving its assets."
             fi
           else
             gh release create "$RELEASE_TAG" --verify-tag --draft --title "$RELEASE_TAG" --notes-file dist/release/notes.md
-            gh release upload "$RELEASE_TAG" dist/release/mongodb-cli-* dist/release/checksums.txt dist/release/LICENSE
+            gh release upload "$RELEASE_TAG" dist/release/mongodb-cli-* dist/release/checksums.txt dist/release/LICENSE dist/release/THIRD_PARTY_NOTICES.md
             gh release edit "$RELEASE_TAG" --draft=false
           fi
       - name: Verify public downloads and prepare npm tarball

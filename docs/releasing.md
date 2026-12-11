@@ -78,6 +78,7 @@ mongodb-cli-windows-amd64.exe
 mongodb-cli-windows-arm64.exe
 checksums.txt
 LICENSE
+THIRD_PARTY_NOTICES.md
 ```
 
 Linux builds use Ubuntu 22.04's glibc baseline and require the `libdbus-1` runtime.

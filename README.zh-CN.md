@@ -593,3 +593,9 @@ mongodb-cli documents find app events --limit 20 --out-file result.json
 ```
 
 Tab 补全配置见[Shell 补全](#shell-补全)。
+
+## 许可证
+
+本项目的原创代码和文档采用 [MIT 许可证](LICENSE)。上游代码及第三方组件保留各自原有的许可和版权声明。
+
+从 MongoDB Agent Skills 改编的八个专项 Skill 保留 Apache-2.0 许可。安装时，声明文件与主 Skill 一同放在 `mongodb-cli` 目录。详见[第三方许可声明](plugins/mongodb-cli/skills/mongodb-cli/THIRD_PARTY_NOTICES.md)。

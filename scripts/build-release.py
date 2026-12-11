@@ -99,6 +99,7 @@ def assemble(source: Path, output: Path) -> None:
         shutil.copy2(source / asset, output / asset)
     (output / "checksums.txt").write_text("".join(f"{sha}  {asset}\n" for asset, sha in sorted(assets)), encoding="utf-8")
     shutil.copy2(ROOT / "LICENSE", output / "LICENSE")
+    shutil.copy2(ROOT / "plugins/mongodb-cli/skills/mongodb-cli/THIRD_PARTY_NOTICES.md", output / "THIRD_PARTY_NOTICES.md")
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     headings = RELEASE.changelog_sections(changelog)
     current = headings[1]

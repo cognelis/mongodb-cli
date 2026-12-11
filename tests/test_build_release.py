@@ -34,7 +34,12 @@ class ReleaseAssetsTest(unittest.TestCase):
     def test_assembles_exact_platform_set_and_checksums(self) -> None:
         BUILDER.assemble(self.source, self.output)
         assets = {value[2] for value in BUILDER.TARGETS.values()}
-        self.assertEqual({path.name for path in self.output.iterdir()}, assets | {"checksums.txt", "LICENSE", "notes.md"})
+        self.assertEqual(
+            {path.name for path in self.output.iterdir()},
+            assets | {"checksums.txt", "LICENSE", "THIRD_PARTY_NOTICES.md", "notes.md"},
+        )
+        for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
+            self.assertEqual((self.output / name).read_bytes(), (ROOT / "build/npm" / name).read_bytes())
         for line in (self.output / "checksums.txt").read_text().splitlines():
             digest, name = line.split()
             self.assertEqual(BUILDER.digest(self.output / name), digest)

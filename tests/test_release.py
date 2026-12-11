@@ -15,6 +15,29 @@ assert SPEC.loader is not None
 SPEC.loader.exec_module(RELEASE)
 
 
+class LicenseTest(unittest.TestCase):
+    def test_original_code_and_main_skill_use_mit(self) -> None:
+        workspace = (ROOT / "Cargo.toml").read_text()
+        start, end = RELEASE.section(workspace, "workspace.package")
+        self.assertEqual(RELEASE.quoted_field(workspace, "license", start, end).group("value"), "MIT")
+        for path in RELEASE.MANIFESTS:
+            self.assertIn("license.workspace = true", (ROOT / path).read_text().splitlines())
+        for path in (*RELEASE.PLUGINS, RELEASE.NPM_MANIFEST):
+            self.assertEqual(json.loads((ROOT / path).read_text())["license"], "MIT", path)
+        license_text = (ROOT / "LICENSE").read_text()
+        self.assertTrue(license_text.startswith("MIT License"))
+        self.assertEqual(license_text, (ROOT / "build/npm/LICENSE").read_text())
+        skill = ROOT / "plugins/mongodb-cli/skills/mongodb-cli/SKILL.md"
+        self.assertIn("license: MIT", skill.read_text().split("---", 2)[1].splitlines())
+
+    def test_mongodb_notices_match_npm_distribution(self) -> None:
+        skill = ROOT / "plugins/mongodb-cli/skills/mongodb-cli"
+        notices = (skill / "THIRD_PARTY_NOTICES.md").read_text()
+        self.assertIn("Apache License", notices)
+        self.assertIn("Version 2.0, January 2004", notices)
+        self.assertEqual(notices, (ROOT / "build/npm/THIRD_PARTY_NOTICES.md").read_text())
+
+
 class ReleaseWorkflowTest(unittest.TestCase):
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory()

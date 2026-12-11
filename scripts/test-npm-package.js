@@ -37,11 +37,17 @@ async function main() {
     const [packed] = packages;
     assert.equal(packed.name, '@cognelis/mongodb-cli');
     assert.equal(packed.version, pkg.version);
-    const allow = new Set(['package.json', 'README.md', 'LICENSE', 'install.js', 'check-release.js', 'bin/mongodb-cli.js']);
+    const allow = new Set(['package.json', 'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'install.js', 'check-release.js', 'bin/mongodb-cli.js']);
     assert.deepEqual(new Set(packed.files.map(file => file.path)), allow);
     const project = path.join(temporary, 'project');
     npm(['install', '--prefix', project, '--ignore-scripts', '--no-audit', '--no-fund', '--package-lock=false', path.join(temporary, packed.filename)]);
     const installed = path.join(project, 'node_modules/@cognelis/mongodb-cli');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(installed, 'package.json'))).license, 'MIT');
+    assert.deepEqual(fs.readFileSync(path.join(installed, 'LICENSE')), fs.readFileSync(path.join(root, 'LICENSE')));
+    assert.deepEqual(
+      fs.readFileSync(path.join(installed, 'THIRD_PARTY_NOTICES.md')),
+      fs.readFileSync(path.join(root, 'plugins/mongodb-cli/skills/mongodb-cli/THIRD_PARTY_NOTICES.md')),
+    );
     const launcher = path.join(installed, 'bin/mongodb-cli.js');
     assert.ok(fs.existsSync(path.join(project, 'node_modules/.bin', process.platform === 'win32' ? 'mongodb-cli.cmd' : 'mongodb-cli')));
     const data = fs.readFileSync(binary);
@@ -62,6 +68,11 @@ async function main() {
     assert.ok(skills.data.length > 0);
     assert.ok(skills.data.every(item => item.agent === 'claude' && item.status === 'missing' && item.bundledVersion === pkg.version));
     assert.ok(!fs.existsSync(cliEnv.CLAUDE_CONFIG_DIR), 'status must not create an installation');
+    run(process.execPath, [launcher, 'skills', 'install', '--target', 'claude', '--output', 'json'], {env: cliEnv});
+    assert.deepEqual(
+      fs.readFileSync(path.join(cliEnv.CLAUDE_CONFIG_DIR, 'skills/mongodb-cli/THIRD_PARTY_NOTICES.md')),
+      fs.readFileSync(path.join(installed, 'THIRD_PARTY_NOTICES.md')),
+    );
     const plan = JSON.parse(run(process.execPath, [launcher, '--output', 'json', '--dry-run', 'documents', 'delete', 'app', 'items', '--filter', '{}'], {env: cliEnv}));
     assert.equal(plan.command, 'documents.plan');
     assert.equal(plan.data.executed, false);

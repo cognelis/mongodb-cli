@@ -48,3 +48,9 @@ source <(mongodb-cli completion zsh)
 Human-readable output is the default on a terminal. Use `--output json` for scripts
 and agents, and inspect the exit code and pagination metadata. The launcher passes
 arguments, standard streams, and process exit status through to the Rust CLI.
+
+## License
+
+The project's original code and documentation are available under the [MIT License](LICENSE). Upstream code and third-party components retain their original licenses and copyright notices.
+
+The eight topic skills adapted from MongoDB Agent Skills retain their Apache-2.0 license. The CLI installs the notices alongside the main `mongodb-cli` Skill. See [third-party notices](THIRD_PARTY_NOTICES.md).

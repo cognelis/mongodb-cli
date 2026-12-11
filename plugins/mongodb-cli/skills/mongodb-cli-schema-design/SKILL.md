@@ -3,7 +3,7 @@ name: mongodb-cli-schema-design
 description: MongoDB schema design patterns and anti-patterns, checked against real data with the mongodb-cli executable - embed vs reference, one-to-many, unbounded arrays, the 16MB limit, time series, polymorphic data, validation, migrations, TTL, and index explosion. If the MongoDB MCP server is configured and mongodb-cli was not requested, use the official mongodb-schema-design skill.
 license: Apache-2.0
 metadata:
-  cli-version: 0.13.0
+  cli-version: 0.13.1
   version: "1.0.0"
 ---
 

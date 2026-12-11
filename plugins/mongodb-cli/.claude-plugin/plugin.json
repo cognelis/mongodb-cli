@@ -1,13 +1,13 @@
 {
   "name": "mongodb-cli",
-  "version": "0.13.0",
+  "version": "0.13.1",
   "description": "Use the Rust MongoDB CLI safely in shell, CI, and JSON automation workflows.",
   "author": {
     "name": "dnvyrn"
   },
   "homepage": "https://github.com/cognelis/mongodb-cli",
   "repository": "https://github.com/cognelis/mongodb-cli",
-  "license": "Apache-2.0",
+  "license": "MIT",
   "keywords": ["mongodb", "database", "cli", "ci"],
   "skills": "./skills/"
 }

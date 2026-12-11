@@ -4,9 +4,9 @@ resolver = "2"
 
 [workspace.package]
 authors = ["dnvyrn"]
-version = "0.13.0"
+version = "0.13.1"
 edition = "2024"
-license = "Apache-2.0"
+license = "MIT"
 repository = "https://github.com/cognelis/mongodb-cli"
 
 [workspace.dependencies]

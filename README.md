@@ -856,3 +856,9 @@ mongodb-cli documents find app events --limit 20 --out-file result.json
 ```
 
 For Tab completion, see [Shell completion](#shell-completion).
+
+## License
+
+The project's original code and documentation are available under the [MIT License](LICENSE). Upstream code and third-party components retain their original licenses and copyright notices.
+
+The eight topic skills adapted from MongoDB Agent Skills retain their Apache-2.0 license. The CLI installs the notices alongside the main `mongodb-cli` Skill. See [third-party notices](plugins/mongodb-cli/skills/mongodb-cli/THIRD_PARTY_NOTICES.md).

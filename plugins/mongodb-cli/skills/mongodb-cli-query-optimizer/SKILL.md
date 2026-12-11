@@ -4,7 +4,7 @@ description: Find and fix slow MongoDB queries with the mongodb-cli executable -
 compatibility: 'Requires the mongodb-cli executable. Uses indexes list and explain when a profile connects to the deployment; uses Atlas Performance Advisor (atlas clusters advisor) when Atlas tools are enabled and the profile has Atlas service-account credentials. Without either, suggest indexes from query shape only. User creates indexes in Atlas or migrations unless tooling allows otherwise.'
 license: Apache-2.0
 metadata:
-  cli-version: 0.13.0
+  cli-version: 0.13.1
   version: "1.0.0"
 ---
 

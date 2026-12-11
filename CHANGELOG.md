@@ -5,6 +5,12 @@ User-visible changes are recorded here. Versions follow the project policy in
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-11
+
+### Changed
+
+- License the original CLI, client library, plugins and main Skill under MIT. The eight adapted MongoDB skills retain Apache-2.0. Include the upstream notices in the npm package, native releases and Skill installations.
+
 ## [0.13.0] - 2026-12-11
 
 ### Added
