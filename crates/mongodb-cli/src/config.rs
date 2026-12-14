@@ -538,6 +538,14 @@ fn config_location(path: &Path) -> std::io::Result<PathBuf> {
     .join(name))
 }
 
+/// Account for relative paths and symlinked parent directories even before first save.
+pub(crate) fn same_output_path(a: &Path, b: &Path) -> bool {
+    fn resolved(path: &Path) -> std::io::Result<PathBuf> {
+        fs::canonicalize(path).or_else(|_| config_location(path))
+    }
+    a == b || matches!((resolved(a), resolved(b)), (Ok(x), Ok(y)) if x == y)
+}
+
 fn credential_namespace(path: &Path) -> Result<CredentialNamespace, String> {
     let path =
         config_location(path).map_err(|e| format!("cannot resolve configuration path: {e}"))?;

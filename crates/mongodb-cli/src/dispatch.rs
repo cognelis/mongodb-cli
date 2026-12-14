@@ -73,7 +73,27 @@ impl From<ClientError> for AppError {
     }
 }
 
+fn check_output_paths(cli: &Cli) -> Result<(), AppError> {
+    let export = match &cli.command {
+        Command::Documents {
+            command: DocumentsCommand::Export { out, .. },
+        } if out != Path::new("-") => Some(out.as_path()),
+        _ => None,
+    };
+    let outputs = [cli.out_file.as_deref(), export];
+    for output in outputs.into_iter().flatten() {
+        let settings = config_path(cli.config_file.as_deref())?;
+        if crate::config::same_output_path(output, &settings) {
+            return Err(AppError::validation(
+                "output must not overwrite the configuration file",
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub async fn run(cli: &Cli) -> Result<DispatchResult, AppError> {
+    check_output_paths(cli)?;
     if cli.dry_run
         && !matches!(
             &cli.command,

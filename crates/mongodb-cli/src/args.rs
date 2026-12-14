@@ -63,7 +63,7 @@ pub struct Cli {
     /// Select JSON output.
     #[arg(long, global = true, conflicts_with = "output")]
     pub json: bool,
-    /// Save successful output atomically.
+    /// Save output atomically to a separate file.
     #[arg(long, global = true, value_hint = clap::ValueHint::FilePath)]
     pub out_file: Option<PathBuf>,
     /// Set the operation timeout in seconds.
@@ -628,8 +628,10 @@ pub enum DocumentsCommand {
         collection: String,
         #[command(flatten)]
         query: QueryArgs,
-        /// Limit the number of documents.
-        #[arg(long)]
+        /// Limit exported documents.
+        ///
+        /// Specify a positive number or omit the option for all matches.
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
         limit: Option<u32>,
         /// Export an aggregation pipeline instead.
         #[arg(long, conflicts_with_all = ["filter", "filter_file", "projection", "sort", "limit", "file"])]

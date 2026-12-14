@@ -5,6 +5,13 @@ User-visible changes are recorded here. Versions follow the project policy in
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-15
+
+### Fixed
+
+- Reject exports to the active configuration file before executing the command.
+- Reject zero as a document export limit. **Migration**: omit `--limit 0` to retain unlimited export or pass a positive limit to bound the export.
+
 ## [0.13.1] - 2026-12-11
 
 ### Changed

@@ -1566,3 +1566,51 @@ fn retained_sources_work_through_login_and_logout_after_switching_defaults() {
         .unwrap();
     assert!(!saved.contains_key("one/atlas") && saved.contains_key("two"));
 }
+
+#[test]
+fn export_cannot_replace_config_or_change_it_before_rejection() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    std::fs::write(&path, "# original\n").unwrap();
+    Command::cargo_bin("mongodb-cli")
+        .unwrap()
+        .current_dir(dir.path())
+        .arg("--config-file")
+        .arg(&path)
+        .args([
+            "config",
+            "set",
+            "language",
+            "zh",
+            "--out-file",
+            "./config.toml",
+        ])
+        .assert()
+        .code(2)
+        .stdout("")
+        .stderr(predicates::str::contains("overwrite"));
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "# original\n");
+}
+
+#[test]
+fn export_rejects_zero_and_reserved_output_before_connecting() {
+    for args in [["--limit", "0"], ["--out", "config.toml"]] {
+        let dir = tempfile::tempdir().unwrap();
+        Command::cargo_bin("mongodb-cli")
+            .unwrap()
+            .current_dir(dir.path())
+            .args([
+                "--config-file",
+                "./config.toml",
+                "documents",
+                "export",
+                "shop",
+                "orders",
+            ])
+            .args(args)
+            .assert()
+            .code(2)
+            .stdout("");
+        assert!(!dir.path().join("config.toml").exists());
+    }
+}

@@ -3,7 +3,7 @@ name: mongodb-cli
 description: Load this before running any mongodb-cli command - it holds the profile rules (test vs production), page caps, and output shapes that --help lacks. Covers MongoDB databases, collections, documents (count, find, aggregate, export), schemas, indexes, explain plans, and guarded writes. Use it for MongoDB data questions and scripts; when the MongoDB MCP server is configured, prefer its tools.
 license: MIT
 metadata:
-  cli-version: 0.13.1
+  cli-version: 0.14.0
 ---
 
 # MongoDB CLI
@@ -41,6 +41,8 @@ Use `--filter-file <path|->` for complex write predicates, including EJSON ident
 For aggregation review, use `documents aggregate ... --dry-run --output json`. Inspect the canonical pipeline, `writeTargets`, JavaScript marker and baseline write/confirmation requirements. `requestedPage` is only the supplied options; profile caps are unchecked. `$out`/`$merge` reports `pagingMode: unpaged_write`: never assume `--limit` bounds those writes. `emptyFilter` is null for pipelines. Reuse the unchanged pipeline only after normal preflight and authorization; `--yes --dry-run` still never executes, and local parsing does not prove stage semantics or target validity.
 
 For read composition, `documents find|count --dry-run` validates input shape and returns a plan without connecting. Find preserves the canonical filter/projection and sort key order; its `requestedPage` is not a profile-adjusted page size. Count fetches no count, and `matchedCount` stays null. Do not treat baseline `requiresWriteAccess: false` as authorization or a successful index check. Choose the intended environment and run doctor before removing dry-run for an actual read. Explain/export remain unsupported in dry-run.
+
+Use separate paths for the configuration, `--out` and `--out-file`. For `documents export`, omit `--limit` to export all matches. A supplied limit must be positive. Replace `--limit 0` in existing scripts by removing the option.
 
 ## Doctor version checks
 
