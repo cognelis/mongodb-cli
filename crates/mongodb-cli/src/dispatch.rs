@@ -83,9 +83,20 @@ fn check_output_paths(cli: &Cli) -> Result<(), AppError> {
     let outputs = [cli.out_file.as_deref(), export];
     for output in outputs.into_iter().flatten() {
         let settings = config_path(cli.config_file.as_deref())?;
-        if crate::config::same_output_path(output, &settings) {
+        let regular = match fs::metadata(output) {
+            Ok(info) => info.is_file(),
+            Err(error) => error.kind() == io::ErrorKind::NotFound,
+        };
+        if !regular || output.as_os_str().as_encoded_bytes().last() == Some(&b'/') {
+            let message = "output requires a regular file";
+            if cli.out_file.as_deref() == Some(output) {
+                return Err(AppError::new(ErrorCode::IncompatibleResponse, message));
+            }
+            return Err(AppError::validation(message));
+        }
+        if crate::config::conflicts_with_config(output, &settings) {
             return Err(AppError::validation(
-                "output must not overwrite the configuration file",
+                "output must not overwrite configuration, locks or managed credentials",
             ));
         }
     }

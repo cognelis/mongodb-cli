@@ -578,7 +578,7 @@ CLI 使用官方 MongoDB Rust 驱动 3.x 和 rustls。端到端测试使用 Mong
 
 ## 离线预览与文件导出
 
-配置文件、`--out` 和 `--out-file` 需要使用不同的路径。从 0.14.0 起，`documents export` 仅接受正整数限制。要导出全部匹配文档，请从脚本中移除 `--limit 0`。
+请为 `--out` 或 `--out-file` 指定普通文件，避开配置、配置锁和托管凭据。从 0.14.0 起，`documents export` 仅接受正整数限制。要导出全部匹配文档，请从脚本中移除 `--limit 0`。
 
 documents find 导出指定页。用 documents export app events --out-file events.json 可以流式导出全部匹配文档。
 

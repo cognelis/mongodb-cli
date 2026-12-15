@@ -42,7 +42,7 @@ For aggregation review, use `documents aggregate ... --dry-run --output json`. I
 
 For read composition, `documents find|count --dry-run` validates input shape and returns a plan without connecting. Find preserves the canonical filter/projection and sort key order; its `requestedPage` is not a profile-adjusted page size. Count fetches no count, and `matchedCount` stays null. Do not treat baseline `requiresWriteAccess: false` as authorization or a successful index check. Choose the intended environment and run doctor before removing dry-run for an actual read. Explain/export remain unsupported in dry-run.
 
-Use separate paths for the configuration, `--out` and `--out-file`. For `documents export`, omit `--limit` to export all matches. A supplied limit must be positive. Replace `--limit 0` in existing scripts by removing the option.
+Choose a regular file for `--out` or `--out-file`, separate from the configuration, its lock and managed credentials. For `documents export`, omit `--limit` to export all matches. A supplied limit must be positive. Replace `--limit 0` in existing scripts by removing the option.
 
 ## Doctor version checks
 

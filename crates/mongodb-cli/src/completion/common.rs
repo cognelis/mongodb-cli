@@ -37,7 +37,7 @@ fn label(context: &str, token: &str, language: Language) -> Option<&'static str>
         ("flags", "--profile") => ("Select a profile", "选择 profile"),
         ("flags", "--config-file") => ("Select the configuration file", "选择配置文件"),
         ("flags", "--output") => ("Select the output format", "选择输出格式"),
-        ("flags", "--out-file") => ("Save output to a file", "保存输出到文件"),
+        ("flags", "--out-file") => ("Save output to a regular file", "保存输出到普通文件"),
         ("flags", "--raw") => ("Print only the JSON payload", "只输出 JSON 数据"),
         ("flags", "--json") => ("Print JSON", "输出 JSON"),
         ("flags", "--timeout-seconds") => ("Set the timeout in seconds", "设置超时秒数"),

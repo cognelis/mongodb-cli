@@ -1589,7 +1589,18 @@ fn export_cannot_replace_config_or_change_it_before_rejection() {
         .code(2)
         .stdout("")
         .stderr(predicates::str::contains("overwrite"));
-    assert_eq!(std::fs::read_to_string(path).unwrap(), "# original\n");
+    for (dest, code) in [(".mongodb-cli.lock", 2), (".", 7)] {
+        Command::cargo_bin("mongodb-cli")
+            .unwrap()
+            .current_dir(dir.path())
+            .arg("--config-file")
+            .arg(&path)
+            .args(["config", "set", "language", "zh", "--out-file", dest])
+            .assert()
+            .code(code)
+            .stdout("");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "# original\n");
+    }
 }
 
 #[test]

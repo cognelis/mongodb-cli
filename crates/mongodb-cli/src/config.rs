@@ -539,11 +539,22 @@ fn config_location(path: &Path) -> std::io::Result<PathBuf> {
 }
 
 /// Account for relative paths and symlinked parent directories even before first save.
-pub(crate) fn same_output_path(a: &Path, b: &Path) -> bool {
+pub(crate) fn paths_overlap(a: &Path, b: &Path) -> bool {
     fn resolved(path: &Path) -> std::io::Result<PathBuf> {
         fs::canonicalize(path).or_else(|_| config_location(path))
     }
-    a == b || matches!((resolved(a), resolved(b)), (Ok(x), Ok(y)) if x == y)
+    a == b
+        || matches!((resolved(a), resolved(b)), (Ok(x), Ok(y)) if x.starts_with(&y) || y.starts_with(&x))
+}
+
+fn lock_path(path: &Path) -> PathBuf {
+    path.with_file_name(".mongodb-cli.lock")
+}
+
+pub(crate) fn conflicts_with_config(output: &Path, path: &Path) -> bool {
+    paths_overlap(output, path)
+        || paths_overlap(output, &lock_path(path))
+        || credential_namespace(path).is_ok_and(|ns| paths_overlap(output, &ns.file))
 }
 
 fn credential_namespace(path: &Path) -> Result<CredentialNamespace, String> {
@@ -704,7 +715,7 @@ pub struct ResolvedConnection {
 /// Keep the lock inode stable across atomic replacement of the settings and credentials.
 pub(crate) fn lock_config(path: &Path) -> Result<fs::File, String> {
     // Keep the lock name stable across upgrades for in-flight writers.
-    let lock_path = path.with_file_name(".mongodb-cli.lock");
+    let lock_path = lock_path(path);
     if let Some(parent) = lock_path.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }

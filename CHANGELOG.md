@@ -5,6 +5,10 @@ User-visible changes are recorded here. Versions follow the project policy in
 
 ## [Unreleased]
 
+### Fixed
+
+- Check export destinations before running commands. Reject directories, special files and paths that conflict with configuration, locks or managed credentials.
+
 ## [0.14.0] - 2026-12-15
 
 ### Fixed

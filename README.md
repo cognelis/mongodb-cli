@@ -841,7 +841,7 @@ perform the authorized read. Explain/export still do not support dry-run.
 
 ## Offline preview and file output
 
-Use separate paths for the configuration, `--out` and `--out-file`. For `documents export`, omit `--limit` to export all matches. A supplied limit must be positive. Replace `--limit 0` in existing scripts by removing the option.
+Choose a regular file for `--out` or `--out-file`, separate from the configuration, its lock and managed credentials. For `documents export`, omit `--limit` to export all matches. A supplied limit must be positive. Replace `--limit 0` in existing scripts by removing the option.
 
 Use `documents export app events --out-file events.json` to stream all matching documents directly to the file with empty stdout. Use `--out events.json` for a separate receipt. A find exports its requested page.
 
