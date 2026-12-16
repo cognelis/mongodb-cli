@@ -5,9 +5,11 @@ User-visible changes are recorded here. Versions follow the project policy in
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-16
+
 ### Fixed
 
-- Check export destinations before running commands. Reject directories, special files and paths that conflict with configuration, locks or managed credentials.
+- Check export destinations before running commands. Reject directories, special files and paths that conflict with configuration, locks or managed credentials. For pipes, redirect standard output instead of passing a FIFO as an output file.
 
 ## [0.14.0] - 2026-12-15
 
