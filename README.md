@@ -8,7 +8,14 @@
 
 ## Quick start
 
-Install with Node.js 18+.
+On macOS and Linux, install with [Homebrew](https://github.com/cognelis/homebrew-tools) to include Bash, Zsh and Fish completions.
+
+```sh
+brew install cognelis/tools/mongodb-cli
+mongodb-cli --version
+```
+
+Alternatively, install with npm using Node.js 18 or later.
 
 ```sh
 npm install -g @cognelis/mongodb-cli

@@ -1140,16 +1140,32 @@ pub fn distinct_pipeline(
     }
     // Keep the caller's predicate separate, even when it filters this same field.
     pipeline.push(doc! { "$match": { (field): { "$exists": true } } });
+    // A dotted projection across an array can otherwise return an array of arrays.
+    // Unwind each parent, then exclude individual children without the leaf.
+    let dotted = field.contains('.');
+    if dotted {
+        for (offset, _) in field.match_indices('.') {
+            pipeline.push(doc! { "$unwind": format!("${}", &field[..offset]) });
+        }
+        pipeline.push(doc! { "$match": { (field): { "$exists": true } } });
+    }
     pipeline.push(doc! { "$project": {
-        "_id": 0,
+        "_id": i32::from(dotted && counts),
         "values": { "$setUnion": [
             { "$cond": [ { "$isArray": &path }, &path, [&path] ] }, []
         ] }
     } });
     pipeline.push(doc! { "$unwind": "$values" });
     if counts {
+        let value = if dotted {
+            // Siblings can repeat the same value within one original document.
+            pipeline.push(doc! { "$group": { "_id": { "parent": "$_id", "value": "$values" } } });
+            "$_id.value"
+        } else {
+            "$values"
+        };
         pipeline.extend([
-            doc! { "$group": { "_id": "$values", "count": { "$sum": 1 } } },
+            doc! { "$group": { "_id": value, "count": { "$sum": 1 } } },
             doc! { "$sort": { "count": -1, "_id": 1 } },
             doc! { "$project": { "_id": 0, "value": "$_id", "count": 1 } },
         ]);

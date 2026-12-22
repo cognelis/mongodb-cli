@@ -5,6 +5,16 @@ User-visible changes are recorded here. Versions follow the project policy in
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-22
+
+### Fixed
+
+- Count distinct values correctly when a dotted path crosses arrays of documents. Values repeated across array entries count once per parent document.
+
+### Documentation
+
+- Document `brew install cognelis/tools/mongodb-cli` in both the English and Simplified Chinese READMEs.
+
 ## [0.16.0] - 2026-12-22
 
 ### Added

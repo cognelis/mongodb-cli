@@ -3,7 +3,7 @@ name: mongodb-cli
 description: Load this before running any mongodb-cli command - it holds the profile rules (test vs production), page caps, and output shapes that --help lacks. Covers MongoDB databases, collections, documents (count, find, aggregate, export), schemas, indexes, explain plans, and guarded writes. Use it for MongoDB data questions and scripts; when the MongoDB MCP server is configured, prefer its tools.
 license: MIT
 metadata:
-  cli-version: 0.16.0
+  cli-version: 0.16.1
 ---
 
 # MongoDB CLI

@@ -169,6 +169,7 @@ fn run_distinct_scenario(session: &Session<'_>, db: &str) {
             "orders",
             "--documents",
             r#"[{"details":{"tags":["a","a","z"]},"active":true},
+             {"details":[{"tags":["a","a","z"]},{"tags":["a","z"]},{}],"active":true},
              {"details":{"tags":"z"},"active":true},
              {"details":{"tags":null},"active":true},
              {"details":{"tags":[]},"active":true},
@@ -196,12 +197,12 @@ fn run_distinct_scenario(session: &Session<'_>, db: &str) {
     let first = session.ok("read-only", &page);
     assert_eq!(
         first["data"],
-        json!([{"value":"z","count":2},{"value":null,"count":1}])
+        json!([{"value":"z","count":3},{"value":"a","count":2}])
     );
     assert_eq!(first["meta"]["total"], 3);
     assert_eq!(first["meta"]["nextOffset"], 2);
     let last = session.ok("read-only", &[&page[..], &["--offset", "2"]].concat());
-    assert_eq!(last["data"], json!([{"value":"a","count":1}]));
+    assert_eq!(last["data"], json!([{"value":null,"count":1}]));
     assert_eq!(last["meta"]["hasMore"], false);
 }
 
