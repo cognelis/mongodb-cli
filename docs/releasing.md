@@ -87,3 +87,7 @@ automation does not use a credential store. Alpine/musl is not a prebuilt target
 
 Do not change a published version's source tag or binary assets to repair a bug.
 Prepare a new version. Rerunning an unchanged failed release is supported.
+
+## Homebrew
+
+After npm publishes, the read-only `homebrew` job checks the same tag and tests the candidate formula on macOS. The [tap workflow](https://github.com/cognelis/homebrew-tools/actions/workflows/sync.yml) checks npm every ten minutes and publishes verified upgrades. To retry Homebrew alone, run **Sync CLI releases** on the tap's `main` branch. Leave the published tag and npm package unchanged.

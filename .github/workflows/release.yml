@@ -182,3 +182,13 @@ jobs:
         run: |
           node -e 'const [a,b,c]=require("node:child_process").execSync("npm --version",{encoding:"utf8"}).trim().split(".").map(Number); if(a<11 || (a===11 && (b<5 || (b===5 && c<1)))) throw Error("npm >=11.5.1 is required");'
           npm run release:publish
+
+  homebrew:
+    needs: npm
+    if: github.repository == 'cognelis/mongodb-cli'
+    permissions:
+      contents: read
+    uses: cognelis/homebrew-tools/.github/workflows/verify-cli.yml@47d338c876d3c5c9a25e5b258f5959f4c1b41e09
+    with:
+      repo: mongodb-cli
+      tag: ${{ inputs.tag || github.ref_name }}
