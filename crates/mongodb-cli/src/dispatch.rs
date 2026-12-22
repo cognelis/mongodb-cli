@@ -130,13 +130,14 @@ pub async fn run(cli: &Cli) -> Result<DispatchResult, AppError> {
                 command: DocumentsCommand::Insert { .. }
                     | DocumentsCommand::Find { .. }
                     | DocumentsCommand::Count { .. }
+                    | DocumentsCommand::Distinct { .. }
                     | DocumentsCommand::Aggregate { .. }
                     | DocumentsCommand::Update { .. }
                     | DocumentsCommand::Delete { .. }
             }
         ) {
             return Err(AppError::validation(
-                "--dry-run supports documents find, count, insert, update, delete, and aggregate only",
+                "--dry-run supports documents find, count, distinct, insert, update, delete, and aggregate only",
             ));
         }
         let operation = Operation::parse(&cli.command)?;
@@ -1101,6 +1102,7 @@ enum Operation {
         out: Option<PathBuf>,
     },
     DocumentsAggregate {
+        distinct: bool,
         database: String,
         collection: String,
         pipeline: Vec<Document>,
@@ -1381,6 +1383,24 @@ impl Operation {
                     collection: non_empty(collection, "collection")?,
                     filter: read_filter(filter)?,
                 },
+                DocumentsCommand::Distinct {
+                    database,
+                    collection,
+                    field,
+                    counts,
+                    filter,
+                    page,
+                } => Self::DocumentsAggregate {
+                    distinct: true,
+                    database: non_empty(database, "database")?,
+                    collection: non_empty(collection, "collection")?,
+                    pipeline: mongodb_client::client::distinct_pipeline(
+                        field,
+                        read_filter(filter)?,
+                        *counts,
+                    )?,
+                    page: page.clone(),
+                },
                 DocumentsCommand::Export {
                     database,
                     collection,
@@ -1422,6 +1442,7 @@ impl Operation {
                     pipeline,
                     page,
                 } => Self::DocumentsAggregate {
+                    distinct: false,
                     database: non_empty(database, "database")?,
                     collection: non_empty(collection, "collection")?,
                     pipeline: read_pipeline(pipeline)?,
@@ -1558,6 +1579,7 @@ impl Operation {
             Self::DocumentsFind { .. } => "documents.find",
             Self::DocumentsCount { .. } => "documents.count",
             Self::DocumentsExport { .. } => "documents.export",
+            Self::DocumentsAggregate { distinct: true, .. } => "documents.distinct",
             Self::DocumentsAggregate { .. } => "documents.aggregate",
             Self::DocumentsInsert { .. } => "documents.insert",
             Self::DocumentsUpdate { .. } => "documents.update",
@@ -1614,6 +1636,8 @@ impl Operation {
     /// its tool name, command name, operation type, or the category `mongodb`.
     fn matches(&self, entry: &str) -> bool {
         ["mongodb", self.tool(), self.name(), self.operation_type()].contains(&entry)
+            || (matches!(self, Self::DocumentsAggregate { distinct: true, .. })
+                && matches!(entry, "distinct" | "documents.aggregate"))
     }
 
     /// The aggregation pipeline this operation runs, exports, or explains.
@@ -1934,6 +1958,7 @@ impl Operation {
                 collection,
                 pipeline,
                 page,
+                ..
             } => {
                 aggregated(
                     client,

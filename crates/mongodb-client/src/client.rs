@@ -1116,6 +1116,53 @@ fn search_index_type(index: &Document) -> String {
     }
 }
 
+/// Build a read-only, pageable alternative to the single-result distinct command.
+/// Normalize scalars and deduplicate values within each document before counting.
+pub fn distinct_pipeline(
+    field: &str,
+    filter: Document,
+    counts: bool,
+) -> Result<Vec<Document>, ClientError> {
+    if field.contains('\0')
+        || field
+            .split('.')
+            .any(|part| part.is_empty() || part.starts_with('$'))
+    {
+        return Err(ClientError::new(
+            ErrorCode::Validation,
+            "expected a field path such as status or address.city without empty or $-prefixed segments",
+        ));
+    }
+    let path = format!("${field}");
+    let mut pipeline = Vec::new();
+    if !filter.is_empty() {
+        pipeline.push(doc! { "$match": filter });
+    }
+    // Keep the caller's predicate separate, even when it filters this same field.
+    pipeline.push(doc! { "$match": { (field): { "$exists": true } } });
+    pipeline.push(doc! { "$project": {
+        "_id": 0,
+        "values": { "$setUnion": [
+            { "$cond": [ { "$isArray": &path }, &path, [&path] ] }, []
+        ] }
+    } });
+    pipeline.push(doc! { "$unwind": "$values" });
+    if counts {
+        pipeline.extend([
+            doc! { "$group": { "_id": "$values", "count": { "$sum": 1 } } },
+            doc! { "$sort": { "count": -1, "_id": 1 } },
+            doc! { "$project": { "_id": 0, "value": "$_id", "count": 1 } },
+        ]);
+    } else {
+        pipeline.extend([
+            doc! { "$group": { "_id": "$values" } },
+            doc! { "$sort": { "_id": 1 } },
+            doc! { "$project": { "_id": 0, "value": "$_id" } },
+        ]);
+    }
+    Ok(pipeline)
+}
+
 fn vector_search_index(pipeline: &[Document]) -> Option<String> {
     let stage = pipeline
         .iter()

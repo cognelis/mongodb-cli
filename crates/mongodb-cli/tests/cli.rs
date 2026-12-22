@@ -997,6 +997,30 @@ fn refusals_and_invalid_input_happen_before_connecting() {
             "forbidden",
         ),
         (
+            vec![("MONGODB_CLI_DISABLED_TOOLS", "aggregate")],
+            vec!["documents", "distinct", "app", "orders", "status"],
+            3,
+            "forbidden",
+        ),
+        (
+            vec![("MONGODB_CLI_DISABLED_TOOLS", "documents.aggregate")],
+            vec!["documents", "distinct", "app", "orders", "status"],
+            3,
+            "forbidden",
+        ),
+        (
+            vec![("MONGODB_CLI_DISABLED_TOOLS", "distinct")],
+            vec!["documents", "distinct", "app", "orders", "status"],
+            3,
+            "forbidden",
+        ),
+        (
+            vec![("MONGODB_CLI_DISABLED_TOOLS", "documents.distinct")],
+            vec!["documents", "distinct", "app", "orders", "status"],
+            3,
+            "forbidden",
+        ),
+        (
             vec![("MONGODB_CLI_DISABLED_TOOLS", "find")],
             vec!["documents", "find", "app", "users"],
             3,

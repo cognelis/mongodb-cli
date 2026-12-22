@@ -428,3 +428,33 @@ fn saves_offline_plans_without_credentials_and_preserves_output_on_error() {
         .failure();
     assert_eq!(std::fs::read(file).unwrap(), original);
 }
+
+#[test]
+fn distinct_plans_are_paged_read_only_aggregations() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("missing.toml");
+    let args = ["documents", "distinct", "app", "orders"];
+    let output = cli(&config)
+        .args(args)
+        .args(["status", "--counts", "--limit", "5", "--filter-file", "-"])
+        .write_stdin(r#"{"status":"pending"}"#)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let plan: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let data = &plan["data"];
+    assert_eq!(data["command"], "documents.distinct");
+    assert_eq!(data["requiresWriteAccess"], false);
+    assert_eq!(data["writeTargets"], json!([]));
+    assert_eq!(data["requestedPage"]["limit"], 5);
+    let pipeline = &data["request"]["pipeline"];
+    assert_eq!(pipeline[0], json!({"$match":{"status":"pending"}}));
+    assert_eq!(pipeline[1], json!({"$match":{"status":{"$exists":true}}}));
+    for bad in ["$where", "x.$y", "a..b", "a.", ".b", ""] {
+        cli(&config).args(args).arg(bad).assert().code(2);
+    }
+}

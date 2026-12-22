@@ -5,6 +5,12 @@ User-visible changes are recorded here. Versions follow the project policy in
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-22
+
+### Added
+
+- List field values with `documents distinct DATABASE COLLECTION FIELD`. Add `--counts` for document frequencies. Filtering, paging, offline plans and aggregation safeguards apply to both modes.
+
 ## [0.15.0] - 2026-12-22
 
 ### Added

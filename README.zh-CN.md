@@ -123,6 +123,7 @@ mongodb-cli --output json documents find shop orders \
   --filter '{"status": "failed", "createdAt": {"$gte": {"$date": "2026-10-01T00:00:00Z"}}}' \
   --sort '{"createdAt": -1}' --projection '{"items": 0}' --limit 20
 mongodb-cli --output json documents count shop orders --filter '{"status": "failed"}'
+mongodb-cli --output json documents distinct shop orders status --counts --limit 10
 mongodb-cli --output json documents aggregate shop orders \
   --pipeline '[{"$group": {"_id": "$status", "n": {"$sum": 1}}}]'
 printf '%s' "$PIPELINE_JSON" | mongodb-cli --output json documents aggregate shop orders --file -
@@ -150,7 +151,9 @@ mongodb-cli --profile test --output json documents delete shop orders --filter '
 
 ### 分页与完整导出
 
-`documents find`、`documents aggregate`、`databases aggregate` 默认取 10 条。用 `--limit` 控制单页条数，`--offset` 跳过已读文档。读取 JSON 中的 `meta.hasMore`，为真时把 `meta.nextOffset` 用于下一次调用。不要仅根据条数判断是否读完。
+`documents distinct` 按字段值升序返回去重结果，支持 `address.city` 等聚合字段路径。加 `--counts` 后按文档数降序、取值升序排列。跳过缺失字段和空数组，保留显式 null。同一文档的数组里出现多次的值只计一次。该只读查询沿用 `documents aggregate` 的权限和限制，可用 `--dry-run` 查看管道。分页仅限制返回量，分组仍需处理全部匹配文档，大集合请先用 `--filter` 或 `--filter-file` 缩小范围。
+
+`documents find`、`documents distinct`、`documents aggregate`、`databases aggregate` 默认取 10 条。用 `--limit` 控制单页条数，`--offset` 跳过已读文档。读取 JSON 中的 `meta.hasMore`，为真时把 `meta.nextOffset` 用于下一次调用。不要仅根据条数判断是否读完。
 
 - profile 默认每页最多 100 条。显式请求超出 `max_documents_per_query` 会以 2 退出。每页还受字节数限制，`meta.appliedLimits` 和 `meta.warnings` 解释截断原因。
 - 第一条文档就超过字节上限时，返回 `response_too_large`（退出码 7）；可减少投影字段或调整允许的字节上限。`meta.total` 是尽力而为的计数，超时可能只有警告。
@@ -242,7 +245,7 @@ mongodb-cli documents delete app orders --filter '{"expired":true}' --dry-run --
 mongodb-cli documents insert app orders --documents '{"name":"draft"}' --dry-run --output json
 ```
 
-`documents find|count|insert|update|delete|aggregate` 支持 `--dry-run`。结果为 `documents.plan`，包含 `executed: false`、规范化 EJSON、请求范围和所需访问权限。不会读取凭据、连接服务器或写入。`local_shape_only` 仅表示输入结构通过本地检查，实际匹配数量、权限、索引和服务器兼容性仍需核对。
+`documents find|count|distinct|insert|update|delete|aggregate` 支持 `--dry-run`。结果为 `documents.plan`，包含 `executed: false`、规范化 EJSON、请求范围和所需访问权限。不会读取凭据、连接服务器或写入。`local_shape_only` 仅表示输入结构通过本地检查，实际匹配数量、权限、索引和服务器兼容性仍需核对。
 
 ### 复用更新文件和过滤文件
 

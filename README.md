@@ -173,6 +173,7 @@ mongodb-cli --output json documents find shop orders \
   --filter '{"status": "failed", "createdAt": {"$gte": {"$date": "2026-10-01T00:00:00Z"}}}' \
   --sort '{"createdAt": -1}' --projection '{"items": 0}' --limit 20
 mongodb-cli --output json documents count shop orders --filter '{"status": "failed"}'
+mongodb-cli --output json documents distinct shop orders status --counts --limit 10
 mongodb-cli --output json documents aggregate shop orders \
   --pipeline '[{"$group": {"_id": "$status", "n": {"$sum": 1}}}]'
 printf '%s' "$PIPELINE_JSON" | mongodb-cli --output json documents aggregate shop orders --file -
@@ -206,7 +207,9 @@ Filters, projections, sorts, updates, pipelines, and documents are Extended JSON
 
 ### Pages and limits
 
-`documents find`, `documents aggregate`, and `databases aggregate` return one page: at most `--limit` documents (default 10, at most 10000) after skipping `--offset` (alias `--skip`). The JSON `meta` reports the effective `limit`, `offset`, `hasMore`, and `nextOffset`; repeat the command with `--offset <nextOffset>` until `hasMore` is `false`.
+`documents distinct` returns one row per value in ascending order. Add `--counts` to sort by matching document count descending and value ascending. Missing fields and empty arrays contribute no values. Explicit null is retained. Array elements count at most once per document. Use aggregation field paths such as `address.city`. This read uses the same controls as `documents aggregate`. Inspect it with `--dry-run` and narrow large collections with `--filter` or `--filter-file`. Paging limits output, but grouping still processes all matching documents.
+
+`documents find`, `documents distinct`, `documents aggregate`, and `databases aggregate` return one page: at most `--limit` documents (default 10, at most 10000) after skipping `--offset` (alias `--skip`). The JSON `meta` reports the effective `limit`, `offset`, `hasMore`, and `nextOffset`; repeat the command with `--offset <nextOffset>` until `hasMore` is `false`.
 
 - The profile's `max_documents_per_query` (default 100, `0` for no cap) caps the page. A `--limit` above it exits 2 before connecting, because a page cut short there is easy to take for the whole result; page with `--offset` or use `documents export`. When the cap is below the default `--limit` of 10, it lowers the page instead, and `meta.limit` reports the page size actually used.
 - A page stops before its documents reach the byte limit: the smaller positive value of `--response-bytes-limit` (default 1 MiB, the MongoDB MCP server's `responseBytesLimit` default) and the profile's `max_bytes_per_query` (default 16 MiB). When both are `0`, bytes are not limited. A per-command flag can only tighten a profile cap.
@@ -271,7 +274,7 @@ The disabled-tools, access, server-side JavaScript, and `--yes` checks run in th
 
 ### Index checks
 
-The global `--require-index` flag, the profile setting `index_check = true` (`--index-check on`), or `MONGODB_CLI_INDEX_CHECK=true` for a `MONGODB_URI` connection makes `documents find|count|aggregate|update|delete` inspect the query plan first and refuse a collection scan (exit 3, `forbidden`, "performs a collection scan"). Aggregations with `$vectorSearch` instead check that the named search index exists (exit 5 when it does not). If the plan cannot be inspected, the command still runs and `meta.warnings` explains why. Exports, explains, and `databases aggregate` are not checked.
+The global `--require-index` flag, the profile setting `index_check = true` (`--index-check on`), or `MONGODB_CLI_INDEX_CHECK=true` for a `MONGODB_URI` connection makes `documents find|count|distinct|aggregate|update|delete` inspect the query plan first and refuse a collection scan (exit 3, `forbidden`, "performs a collection scan"). Aggregations with `$vectorSearch` instead check that the named search index exists (exit 5 when it does not). If the plan cannot be inspected, the command still runs and `meta.warnings` explains why. Exports, explains, and `databases aggregate` are not checked.
 
 ### Disabled and confirmation-required tools
 
@@ -589,7 +592,7 @@ server info|logs
 databases list|stats|aggregate|drop
 collections list|schema|stats|create|rename|drop
 indexes list|create|drop
-documents find|count|export|aggregate|insert|update|delete
+documents find|count|distinct|export|aggregate|insert|update|delete
 explain find|aggregate|count
 atlas orgs|projects|clusters|access-list|db-users|alerts|regions|sample-data|streams  # Atlas tools
 local deployments list|create|delete|connect                                       # Atlas tools
@@ -666,7 +669,7 @@ Every tool of the MongoDB MCP server 3.0.5 maps to a command. The tool names are
 - **Required filters.** `documents update` and `documents delete` require an explicit filter (`--filter` or `--filter-file`), where the MCP server's `update-many` and `delete-many` default to every document.
 - **Wider `--yes`.** The MCP server confirms only `drop-database`, `drop-collection`, `delete-many`, `drop-index`, `atlas-create-access-list`, `atlas-create-db-user`, `atlas-streams-manage`, and `atlas-streams-teardown` by default, and only when the client supports elicitation. The CLI always requires `--yes` for those and also for `collections rename --drop-target`, `$out`/`$merge` aggregations, every other Atlas change, and the `local` deletions and profile replacements listed above.
 - **Atlas tools off by default.** All 28 Atlas, Atlas Local, and assistant tools stay disabled until enabled with `config set atlas-tools enabled` or `MONGODB_CLI_ATLAS_TOOLS`.
-- **Offset paging.** `documents find`, `documents aggregate`, and `databases aggregate` add `--offset` with `meta.hasMore` and `meta.nextOffset`, where the MCP server returns one page and suggests an export.
+- **Offset paging.** `documents find`, `documents distinct`, `documents aggregate`, and `databases aggregate` add `--offset` with `meta.hasMore` and `meta.nextOffset`, where the MCP server returns one page and suggests an export.
 - **Newest server logs.** `server logs` returns the most recent entries, parsed as JSON objects; the MCP server returns the first entries of the server's log buffer as strings.
 - **`$changeStream` refused.** `databases aggregate` refuses a leading `$changeStream`, whose cursor never finishes; the MCP server accepts it.
 - **Relaxed Extended JSON.** Command output uses relaxed Extended JSON, like mongosh. The MCP server's tools return idiomatic Extended JSON, which keeps `$numberLong` for integers beyond the 32-bit range and `$uuid` for UUIDs. `documents export` writes the same relaxed or canonical format as the MCP server's export files.
@@ -746,7 +749,7 @@ matched counts have not been checked. `emptyFilter` describes literal `{}`;
 a nonempty filter can still match all documents. Custom profile rules may add
 confirmation requirements beyond `requiresYesByDefault`.
 
-Only documents find/count/insert/update/delete/aggregate support `--dry-run`; other commands fail before side
+Only documents find/count/distinct/insert/update/delete/aggregate support `--dry-run`; other commands fail before side
 effects. After selecting the intended profile and running doctor, use a read-only
 count/query to assess the filter when needed. Execution still needs existing
 read-write access and confirmation guards. A preview grants no authorization,
@@ -815,7 +818,7 @@ mongodb-cli documents export app orders --filter-file filter.json --out matched.
 ```
 
 `--filter-file` accepts the same EJSON object for reads and writes. It is supported
-by documents find/count/export and explain find/count as well as update/delete;
+by documents find/count/distinct/export and explain find/count as well as update/delete;
 `-` reads stdin. Read commands still default to `{}` when neither filter option
 is given. Explicit empty, malformed or unreadable files fail, and `--filter` plus
 `--filter-file` is refused. Export cannot combine a find filter with an aggregation

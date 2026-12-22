@@ -3,7 +3,7 @@ name: mongodb-cli
 description: Load this before running any mongodb-cli command - it holds the profile rules (test vs production), page caps, and output shapes that --help lacks. Covers MongoDB databases, collections, documents (count, find, aggregate, export), schemas, indexes, explain plans, and guarded writes. Use it for MongoDB data questions and scripts; when the MongoDB MCP server is configured, prefer its tools.
 license: MIT
 metadata:
-  cli-version: 0.15.0
+  cli-version: 0.16.0
 ---
 
 # MongoDB CLI
@@ -38,11 +38,11 @@ Changing the default credential store preserves existing account references. To 
 
 For multiline updates, use `documents update ... --update-file <path|->` instead of `--update`; supply exactly one. Files and stdin accept the same EJSON update document/pipeline as inline input. Preview with `--dry-run`, then reuse the unchanged file and filter for an authorized execution. A plan does not lock a file or snapshot the matched data; re-review if either changes. The usual access, confirmation, JavaScript, and index guards still apply.
 
-Use `--filter-file <path|->` for complex write predicates, including EJSON identifiers. Update/delete require either an inline filter or a filter file; missing/invalid files never mean “all documents”. For updates, at most one of filter and update may read stdin. Preview both inputs, verify their exact scope, then keep both files unchanged for the authorized execution; re-review if either changes. The same file works with documents find/count/export and explain find/count. After selecting the profile and running doctor, count or inspect that exact filter before writing when appropriate; keep profile and namespace fixed. Counts are not a snapshot or write authorization. Omitted filters still mean `{}` for reads, but explicit invalid files always fail. Export filter files cannot be combined with aggregation `--pipeline`/`--file`.
+Use `--filter-file <path|->` for complex write predicates, including EJSON identifiers. Update/delete require either an inline filter or a filter file; missing/invalid files never mean “all documents”. For updates, at most one of filter and update may read stdin. Preview both inputs, verify their exact scope, then keep both files unchanged for the authorized execution; re-review if either changes. The same file works with documents find/count/distinct/export and explain find/count. After selecting the profile and running doctor, count or inspect that exact filter before writing when appropriate; keep profile and namespace fixed. Counts are not a snapshot or write authorization. Omitted filters still mean `{}` for reads, but explicit invalid files always fail. Export filter files cannot be combined with aggregation `--pipeline`/`--file`.
 
 For aggregation review, use `documents aggregate ... --dry-run --output json`. Inspect the canonical pipeline, `writeTargets`, JavaScript marker and baseline write/confirmation requirements. `requestedPage` is only the supplied options; profile caps are unchecked. `$out`/`$merge` reports `pagingMode: unpaged_write`: never assume `--limit` bounds those writes. `emptyFilter` is null for pipelines. Reuse the unchanged pipeline only after normal preflight and authorization; `--yes --dry-run` still never executes, and local parsing does not prove stage semantics or target validity.
 
-For read composition, `documents find|count --dry-run` validates input shape and returns a plan without connecting. Find preserves the canonical filter/projection and sort key order; its `requestedPage` is not a profile-adjusted page size. Count fetches no count, and `matchedCount` stays null. Do not treat baseline `requiresWriteAccess: false` as authorization or a successful index check. Choose the intended environment and run doctor before removing dry-run for an actual read. Explain/export remain unsupported in dry-run.
+For read composition, `documents find|count|distinct --dry-run` validates input shape and returns a plan without connecting. Find preserves the canonical filter/projection and sort key order; its `requestedPage` is not a profile-adjusted page size. Count fetches no count, and `matchedCount` stays null. Do not treat baseline `requiresWriteAccess: false` as authorization or a successful index check. Choose the intended environment and run doctor before removing dry-run for an actual read. Explain/export remain unsupported in dry-run.
 
 Choose a regular file for `--out` or `--out-file`, separate from the configuration, its lock and managed credentials. For `documents export`, omit `--limit` to export all matches. A supplied limit must be positive. Replace `--limit 0` in existing scripts by removing the option.
 
@@ -230,11 +230,14 @@ mongodb-cli --profile "$profile" --output json documents find shop orders \
 | Infer fields | `mongodb-cli --profile <p> --output json collections schema <db> <coll>` |
 | Count | `mongodb-cli --profile <p> --output json documents count <db> <coll> --filter '<json>'` |
 | Find | `mongodb-cli --profile <p> --output json documents find <db> <coll> --filter '<json>' --sort '<json>' --limit 20` |
+| Distinct | `mongodb-cli --profile <p> --output json documents distinct <db> <coll> status --counts --limit 10` |
 | Aggregate | `mongodb-cli --profile <p> --output json documents aggregate <db> <coll> --pipeline '<json array>'` |
 | Every matching document | `mongodb-cli --profile <p> documents export <db> <coll> --filter '<json>'` |
 | Indexes and plans | `mongodb-cli --profile <p> --output json indexes list <db> <coll>`, then `explain find <db> <coll> --filter '<json>'` |
 
-`data` is an array of documents for `find` and `aggregate` and `{"count": N}` for `count`; page state is in `meta` (`hasMore`, `nextOffset`, `total`). A page that ends before the results do adds a `partial results` warning to `meta.warnings`, or to stderr with `--raw`. Count and group on the server with `documents count` or `$count`/`$group` instead of counting a page.
+Use `documents distinct` with a field path for a page of `value` rows. Add `--counts` to rank by document count, with ties ordered by value. Missing fields and empty arrays are skipped. Explicit null is retained and repeated elements count once per document. This uses a read-only aggregation with the same policy checks as `documents aggregate`. Narrow large collections with `--filter` or `--filter-file` before grouping. Inspect the pipeline using `--dry-run`.
+
+`data` is an array of documents for `find`, `distinct` and `aggregate` and `{"count": N}` for `count`; page state is in `meta` (`hasMore`, `nextOffset`, `total`). A page that ends before the results do adds a `partial results` warning to `meta.warnings`, or to stderr with `--raw`. Count and group on the server with `documents count` or `$count`/`$group` instead of counting a page.
 
 If `hasMore` is true but `nextOffset` is absent with a cannot-advance warning, do not repeat the current offset or invent a continuation. Narrow the filter, or use `documents export` when the user requested the complete result.
 
@@ -255,7 +258,7 @@ mongodb-cli server info|logs
 mongodb-cli databases list|stats|aggregate|drop
 mongodb-cli collections list|schema|stats|create|rename|drop
 mongodb-cli indexes list|create|drop
-mongodb-cli documents find|count|export|aggregate|insert|update|delete
+mongodb-cli documents find|count|distinct|export|aggregate|insert|update|delete
 mongodb-cli explain find|aggregate|count
 mongodb-cli atlas orgs|projects|clusters|access-list|db-users|alerts|regions|sample-data|streams ...
 mongodb-cli local deployments list|create|delete|connect

@@ -623,6 +623,23 @@ pub enum DocumentsCommand {
         #[command(flatten)]
         filter: ReadFilterArgs,
     },
+    /// List distinct field values.
+    ///
+    /// Use a field path such as address.city. Skip missing fields, retain null and
+    /// count repeated array elements only once per document. Pages contain values.
+    Distinct {
+        database: String,
+        collection: String,
+        field: String,
+        /// Count documents per value.
+        #[arg(long)]
+        counts: bool,
+        #[command(flatten)]
+        filter: ReadFilterArgs,
+        #[command(flatten)]
+        page: PageArgs,
+    },
+
     /// Export every matching document.
     ///
     /// Stream a find (--filter, --projection, --sort, --limit) or an aggregation (--pipeline or --file) as an Extended JSON array, without page or byte limits. Pipelines with $out or $merge are refused.

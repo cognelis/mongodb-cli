@@ -152,10 +152,57 @@ fn end_to_end_against_a_real_server() {
     let database = format!("mongodb_cli_e2e_{}", std::process::id());
     let db = database.as_str();
     run_scenario(&session, db);
+    run_distinct_scenario(&session, db);
     run_limits_and_export_scenario(&session, db, directory.path());
     // Leave an external server clean even when it is reused.
     let _ = session.run("read-write", &["databases", "drop", db, "--yes"]);
     assert_config_untouched(&session.config);
+}
+
+fn run_distinct_scenario(session: &Session<'_>, db: &str) {
+    session.ok(
+        "read-write",
+        &[
+            "documents",
+            "insert",
+            db,
+            "orders",
+            "--documents",
+            r#"[{"details":{"tags":["a","a","z"]},"active":true},
+             {"details":{"tags":"z"},"active":true},
+             {"details":{"tags":null},"active":true},
+             {"details":{"tags":[]},"active":true},
+             {"active":true},{"details":{"tags":"b"},"active":false}]"#,
+        ],
+    );
+    let args = [
+        "documents",
+        "distinct",
+        db,
+        "orders",
+        "details.tags",
+        "--filter",
+        r#"{"active":true}"#,
+    ];
+    let refused = session.fails("read-only", &[&args[..], &["--require-index"]].concat(), 3);
+    assert_eq!(refused["error"]["code"], "forbidden");
+    let values = session.ok("read-only", &args);
+    assert_eq!(values["command"], "documents.distinct");
+    assert_eq!(
+        values["data"],
+        json!([{"value":null},{"value":"a"},{"value":"z"}])
+    );
+    let page = [&args[..], &["--counts", "--limit", "2"]].concat();
+    let first = session.ok("read-only", &page);
+    assert_eq!(
+        first["data"],
+        json!([{"value":"z","count":2},{"value":null,"count":1}])
+    );
+    assert_eq!(first["meta"]["total"], 3);
+    assert_eq!(first["meta"]["nextOffset"], 2);
+    let last = session.ok("read-only", &[&page[..], &["--offset", "2"]].concat());
+    assert_eq!(last["data"], json!([{"value":"a","count":1}]));
+    assert_eq!(last["meta"]["hasMore"], false);
 }
 
 fn run_scenario(session: &Session<'_>, db: &str) {

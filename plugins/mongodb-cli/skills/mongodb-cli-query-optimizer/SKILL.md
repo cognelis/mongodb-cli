@@ -4,7 +4,7 @@ description: Find and fix slow MongoDB queries with the mongodb-cli executable -
 compatibility: 'Requires the mongodb-cli executable. Uses indexes list and explain when a profile connects to the deployment; uses Atlas Performance Advisor (atlas clusters advisor) when Atlas tools are enabled and the profile has Atlas service-account credentials. Without either, suggest indexes from query shape only. User creates indexes in Atlas or migrations unless tooling allows otherwise.'
 license: Apache-2.0
 metadata:
-  cli-version: 0.15.0
+  cli-version: 0.16.0
   version: "1.0.0"
 ---
 
@@ -67,7 +67,7 @@ Then make an optimization suggestion based on collected information and MongoDB 
 
 `documents find` and `explain` take no collation or hint option. For a query that uses `.collation()` or `.hint()` (see `references/core-indexing-principles.md`), compare it with each index's `collation` from `indexes list`, or give the user the mongosh `explain()` code to run outside mongodb-cli.
 
-The global `--require-index` flag makes `documents find|count|aggregate|update|delete` refuse queries that would scan the whole collection (exit 3, `forbidden`); a profile can also enable the check (`profile update <profile> --index-check on`). Treat such a refusal as a missing-index finding, not as a reason to drop the flag.
+The global `--require-index` flag makes `documents find|count|distinct|aggregate|update|delete` refuse queries that would scan the whole collection (exit 3, `forbidden`); a profile can also enable the check (`profile update <profile> --index-check on`). Treat such a refusal as a missing-index finding, not as a reason to drop the flag.
 
 **Atlas commands** (when Atlas tools are enabled and the profile has Atlas service-account credentials):
 
