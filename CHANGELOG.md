@@ -5,6 +5,16 @@ User-visible changes are recorded here. Versions follow the project policy in
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-22
+
+### Added
+
+- Run `skills status --check` in CI. It keeps the full report and exits 1 if any selected Skill is missing, different or unreadable. Plain `skills status` keeps its existing exit behavior.
+
+### Fixed
+
+- Reject status, preview and installation reports that would overwrite managed Skill files. The check runs before writing to any selected target.
+
 ## [0.14.1] - 2026-12-16
 
 ### Fixed

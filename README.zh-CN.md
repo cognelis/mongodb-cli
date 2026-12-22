@@ -407,8 +407,10 @@ mongodb-cli skills install --target agents --dry-run
 mongodb-cli skills install --target agents
 mongodb-cli skills install --target trae-cn
 mongodb-cli skills install --dir "$PWD/.agents/skills"
-mongodb-cli skills status --dir "$PWD/.agents/skills" --json
+mongodb-cli skills status --dir "$PWD/.agents/skills" --check --json
 ```
+
+在 CI 中加上 `--check`。所有选中的 Skill 都是 `current` 时返回 0。只要有一项缺失、内容不同或不可读，就返回 1 并保留完整报告。省略该选项时，检查完成仍返回 0。状态检查、安装和预览的报告请保存到托管文件之外。
 
 - `agents`、`codex`、`cursor`、`gemini`、`copilot`、`opencode`、`kimi` 和 `qwen` 等名称共用一个目录。其他读取该目录的本地 Agent 也能看到这些文件。`skills targets` 列出每个名称和解析后的根目录，不检测客户端是否已安装。
 - `claude`、`antigravity`、`trae`、`trae-cn`、`codebuddy`、`hermes`、`qoder`、`windsurf` 各用专属目录。按需指定，避免在同一客户端中重复加载。

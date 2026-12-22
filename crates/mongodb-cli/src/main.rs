@@ -1,7 +1,7 @@
 use std::io::{self, Write};
 
 use clap::error::ErrorKind;
-use mongodb_cli::args::OutputFormat;
+use mongodb_cli::args::{Command, OutputFormat, SkillsCommand};
 use mongodb_cli::dispatch::{self, AppError};
 use mongodb_cli::gate;
 use mongodb_cli::output::{emit_error, emit_success, exit_code, json_mode};
@@ -96,6 +96,16 @@ async fn main() {
     match dispatch::run(&cli).await {
         Ok(result) => {
             let failure_code = result.failure_code;
+            // A completed check still emits the normal report, including to --out-file.
+            let drift = matches!(
+                cli.command,
+                Command::Skills {
+                    command: SkillsCommand::Status { check: true, .. }
+                }
+            ) && result
+                .data
+                .as_array()
+                .is_some_and(|rows| rows.iter().any(|row| row["status"] != "current"));
             if cli.verbose {
                 let _ = writeln!(
                     io::stderr().lock(),
@@ -140,6 +150,9 @@ async fn main() {
             }
             if let Some(code) = failure_code {
                 std::process::exit(exit_code(code));
+            }
+            if drift {
+                std::process::exit(1);
             }
         }
         Err(error) => {

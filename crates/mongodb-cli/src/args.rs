@@ -235,6 +235,9 @@ pub enum SkillsCommand {
     },
     /// Inspect installed Skill files.
     Status {
+        /// Exit 1 if any Skill is not current.
+        #[arg(long)]
+        check: bool,
         /// Choose which agent installations to inspect.
         #[arg(long, value_enum, default_value_t = SkillTarget::All)]
         target: SkillTarget,

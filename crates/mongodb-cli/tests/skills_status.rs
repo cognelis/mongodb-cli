@@ -342,3 +342,72 @@ fn rejects_a_linked_custom_root_even_when_the_skill_is_missing() {
         .failure();
     assert!(!external.path().join(APP).exists());
 }
+
+#[test]
+fn check_reports_every_target_even_when_only_one_file_differs() {
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path();
+    let output = cli(root).args(["status", "--check"]).output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stderr.is_empty());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["data"], serde_json::json!(status(root, "all")));
+    assert!(!root.join(".agents").exists());
+    cli(root).arg("install").assert().success();
+    cli(root).args(["status", "--check"]).assert().success();
+    let file = root.join("custom-claude/skills/mongodb-cli-setup/SKILL.md");
+    fs::write(&file, "edited").unwrap();
+    let report = root.join("report.json");
+    cli(root)
+        .args(["status", "--check", "--out-file"])
+        .arg(&report)
+        .assert()
+        .code(1)
+        .stdout("")
+        .stderr("");
+    let result: Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
+    assert_eq!(result["data"], serde_json::json!(status(root, "all")));
+    cli(root)
+        .args(["status", "--check", "--target", "codex"])
+        .assert()
+        .success();
+    assert_eq!(fs::read_to_string(file).unwrap(), "edited");
+    cli(root).args(["install", "--check"]).assert().code(2);
+}
+
+#[test]
+fn skill_receipt_conflicts_fail_before_writing_any_target() {
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path();
+    let file = root.join("custom-claude/skills/mongodb-cli-setup/SKILL.md");
+    for args in [&["status"][..], &["install", "--dry-run"], &["install"]] {
+        cli(root)
+            .args(args)
+            .arg("--out-file")
+            .arg(&file)
+            .assert()
+            .code(2);
+        assert!(!file.exists());
+        assert!(!root.join(".agents").exists());
+    }
+    let skills = root.join(".agents/skills");
+    cli(root)
+        .args(["install", "--target", "codex"])
+        .assert()
+        .success();
+    let meta = skills.join(APP).join("agents/openai.yaml");
+    let original = fs::read(&meta).unwrap();
+    #[cfg(unix)]
+    let meta = {
+        let alias = root.join("alias");
+        std::os::unix::fs::symlink(&skills, &alias).unwrap();
+        alias.join(APP).join("agents/openai.yaml")
+    };
+    cli(root)
+        .args(["install", "--target", "codex"])
+        .args(["--dry-run", "--out-file"])
+        .arg(&meta)
+        .assert()
+        .code(2);
+    assert_eq!(fs::read(meta).unwrap(), original);
+}

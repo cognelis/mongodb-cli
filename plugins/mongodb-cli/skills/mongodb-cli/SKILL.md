@@ -3,12 +3,14 @@ name: mongodb-cli
 description: Load this before running any mongodb-cli command - it holds the profile rules (test vs production), page caps, and output shapes that --help lacks. Covers MongoDB databases, collections, documents (count, find, aggregate, export), schemas, indexes, explain plans, and guarded writes. Use it for MongoDB data questions and scripts; when the MongoDB MCP server is configured, prefer its tools.
 license: MIT
 metadata:
-  cli-version: 0.14.1
+  cli-version: 0.15.0
 ---
 
 # MongoDB CLI
 
 Run `mongodb-cli skills targets` for local installation roots. Use `skills install --target agents` for the shared directory, `--target claude` for Claude Code, or `--dir ROOT` for a project or custom skills root. Do not combine `--dir` with `--target`. Preview changes with `skills install --dry-run` using the same selection. Check `skills status` before replacing local edits. The default (`all` or `both`) keeps the Codex and Claude destinations.
+
+For CI, run `mongodb-cli skills status --check --dir ROOT --json` with the same root used for installation. Exit 0 means every selected Skill is current. Exit 1 with a status report means at least one is missing, different or unreadable. Review the file lists before reinstalling. Save reports outside managed files, including during a dry run.
 
 Read the bundled instructions offline with `mongodb-cli skill show`. Inspect standalone installations with `mongodb-cli skill status`; use `skill install` when a refresh is intended.
 
@@ -24,7 +26,7 @@ When working with `--config-file PATH`, use that same path for login, data opera
 - **After a CLI upgrade:** inspect `changedFiles`, `missingFiles`, and `unreadableFiles` before refreshing Skills. If managed files contain intentional local edits, review them before running `skills install`; do not silently overwrite customizations. Unmanaged files are ignored and preserved.
 - **After an intended refresh:** run `skills status` again, then reload the agent context. `current` proves managed file contents match this CLI's bundle; it does not prove the agent has loaded them.
 
-`skills status` reports `current`, `different`, `missing` (no SKILL.md), or `unreadable`. It returns installed and bundled versions, paths, and relative file lists without printing file contents. Exit 0 means inspection completed, even if files differ; inspect `data[].status` for alignment.
+`skills status` reports `current`, `different`, `missing` (no SKILL.md), or `unreadable`. It returns installed and bundled versions, paths, and relative file lists without printing file contents. Without `--check`, exit 0 means inspection completed. Read `data[].status` to check alignment.
 
 Repair an intended installation with `skills install --target NAME` or `skills install --dir ROOT`, then check the same target again. The installer updates bundled files and preserves unrelated files. An unreadable managed path, symbolic link, or non-regular file needs the user's attention before a repair. The install receipt identifies the Skill, agent, path, bundled version, and installed version. A second identical installation reports `unchanged`.
 
@@ -245,7 +247,7 @@ mongodb-cli init
 mongodb-cli doctor
 mongodb-cli config path|show|set
 mongodb-cli skills show|targets
-mongodb-cli skills status [--target NAME | --dir ROOT]
+mongodb-cli skills status [--target NAME | --dir ROOT] [--check]
 mongodb-cli skills install [--target NAME | --dir ROOT] [--dry-run]
 mongodb-cli auth login|check|logout
 mongodb-cli profile add|update|list|show|use|remove

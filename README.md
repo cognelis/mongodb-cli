@@ -470,8 +470,10 @@ mongodb-cli skills install --target agents --dry-run
 mongodb-cli skills install --target agents
 mongodb-cli skills install --target trae-cn
 mongodb-cli skills install --dir "$PWD/.agents/skills"
-mongodb-cli skills status --dir "$PWD/.agents/skills" --json
+mongodb-cli skills status --dir "$PWD/.agents/skills" --check --json
 ```
+
+Use `--check` in CI. It exits 0 when every selected Skill is `current`, or 1 with the full report if any is missing, different or unreadable. Without this flag, a completed inspection still exits 0. Save status, install and preview reports separately from managed files.
 
 - `agents`, `codex`, `cursor`, `gemini`, `copilot`, `opencode`, `kimi` and `qwen` share a directory. Other local agents that read this directory can see the same files. `skills targets` lists names and resolved roots without probing for installed clients.
 - `claude`, `antigravity`, `trae`, `trae-cn`, `codebuddy`, `hermes`, `qoder` and `windsurf` use dedicated directories. Select them individually when needed to avoid duplicate discovery.
@@ -520,7 +522,7 @@ managed path cannot be read as a regular file, and `different` for other changes
 or missing references. Even same-version edits are detected. Unmanaged files
 are outside this comparison and remain untouched.
 
-Exit 0 means inspection completed; scripts must inspect the result statuses.
+Without `--check`, exit 0 means inspection completed. Scripts can inspect the result statuses.
 Review local customizations before an intended `skills install`, verify status
 again afterward, then reload the agent context. File alignment does not prove
 that the running agent loaded the new Skill. Doctor remains the connection and
@@ -580,7 +582,7 @@ doctor
 config path|show|set
 skills targets
 skills install [--target NAME | --dir ROOT] [--dry-run]
-skills status [--target NAME | --dir ROOT]
+skills status [--target NAME | --dir ROOT] [--check]
 auth login|check|logout
 profile add|update|list|show|use|remove
 server info|logs

@@ -64,6 +64,7 @@ fn label(context: &str, token: &str, language: Language) -> Option<&'static str>
             "List Skill targets and directories",
             "列出 Skill 目标和目录",
         ),
+        ("flags", "--check") => ("Exit 1 unless all Skills match", "Skill 有差异时返回 1"),
         ("flags", "--dir") => ("Choose a skills root directory", "指定 Skill 根目录"),
         ("target", "all" | "both") => ("Shared skills and Claude Code", "共享目录和 Claude Code"),
         ("target", "claude") => ("Claude Code only", "仅 Claude Code"),

@@ -94,6 +94,17 @@ fn check_output_paths(cli: &Cli) -> Result<(), AppError> {
             }
             return Err(AppError::validation(message));
         }
+        if let Command::Skills {
+            command:
+                SkillsCommand::Status { target, dir, .. } | SkillsCommand::Install { target, dir },
+        } = &cli.command
+            && crate::skill_install::conflicts_with_output(*target, dir.as_deref(), output)
+                .map_err(AppError::config)?
+        {
+            return Err(AppError::validation(
+                "--out-file conflicts with managed Skill files",
+            ));
+        }
         if crate::config::conflicts_with_config(output, &settings) {
             return Err(AppError::validation(
                 "output must not overwrite configuration, locks or managed credentials",
@@ -213,7 +224,8 @@ pub async fn run(cli: &Cli) -> Result<DispatchResult, AppError> {
             return Ok(local("skills.install", json!(results)));
         }
         Command::Skills {
-            command: SkillsCommand::Status { target, dir } | SkillsCommand::Install { target, dir },
+            command:
+                SkillsCommand::Status { target, dir, .. } | SkillsCommand::Install { target, dir },
         } => {
             let results =
                 crate::skill_install::status(*target, dir.as_deref()).map_err(AppError::config)?;
