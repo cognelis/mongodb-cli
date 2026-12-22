@@ -188,7 +188,7 @@ jobs:
     if: github.repository == 'cognelis/mongodb-cli'
     permissions:
       contents: read
-    uses: cognelis/homebrew-tools/.github/workflows/verify-cli.yml@47d338c876d3c5c9a25e5b258f5959f4c1b41e09
+    uses: cognelis/homebrew-tools/.github/workflows/verify-cli.yml@d0224b369e0b8929a22ff3df963bd45cbb77390a
     with:
       repo: mongodb-cli
       tag: ${{ inputs.tag || github.ref_name }}
