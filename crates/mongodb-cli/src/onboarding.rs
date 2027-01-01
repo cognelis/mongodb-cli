@@ -270,11 +270,9 @@ pub async fn run_login(
             )
             .with_hint("Pipe the connection string to `mongodb-cli auth login --uri-stdin`"));
         }
-        SecretString::from(prompt_io(
-            cliclack::password(format!("Connection string for profile '{profile}'"))
-                .validate(|value: &String| ConnectionUri::parse(value).map(|_| ()))
-                .interact(),
-        )?)
+        prompt_io(prompt_uri(format!(
+            "Connection string for profile '{profile}'"
+        )))?
     };
     let uri = ConnectionUri::parse(secret.expose_secret()).map_err(AppError::validation)?;
 
@@ -387,17 +385,34 @@ pub fn confirm_plaintext_store() -> Result<(), AppError> {
     }
 }
 
+fn prompt_uri(label: impl std::fmt::Display) -> io::Result<SecretString> {
+    let mut prompt = cliclack::password(label)
+        .validate(|value: &String| ConnectionUri::parse(value).map(|_| ()));
+    #[cfg(unix)]
+    let result = {
+        use rustix::termios::{OptionalActions, tcgetattr, tcsetattr};
+        // Keep the terminal noncanonical between keystrokes so large pastes don't lose their tail.
+        let original = tcgetattr(io::stdin())?;
+        let mut raw = original.clone();
+        raw.make_raw();
+        raw.output_modes = original.output_modes;
+        tcsetattr(io::stdin(), OptionalActions::Now, &raw)?;
+        let result = prompt.interact();
+        tcsetattr(io::stdin(), OptionalActions::Flush, &original)?;
+        result
+    };
+    #[cfg(not(unix))]
+    let result = prompt.interact();
+    result.map(SecretString::from)
+}
+
 fn prompt_setup(
     config: &ConfigFile,
     selected_profile: Option<&str>,
     default_access: Option<Access>,
 ) -> Result<SetupDraft, AppError> {
     let profile = prompt_profile(config, selected_profile)?;
-    let secret = SecretString::from(prompt_io(
-        cliclack::password("MongoDB connection string")
-            .validate(|value: &String| ConnectionUri::parse(value).map(|_| ()))
-            .interact(),
-    )?);
+    let secret = prompt_io(prompt_uri("MongoDB connection string"))?;
     let uri = ConnectionUri::parse(secret.expose_secret()).map_err(AppError::validation)?;
     let initial_access = default_access
         .or_else(|| config.profiles.get(&profile).map(|profile| profile.access))
@@ -625,19 +640,19 @@ fn read_secret(reader: &mut impl Read) -> Result<String, AppError> {
     const MAX_SECRET_BYTES: u64 = 64 * 1024;
     let mut value = String::new();
     reader
-        .take(MAX_SECRET_BYTES + 1)
+        // Allow CRLF plus one byte to detect overflow.
+        .take(MAX_SECRET_BYTES + 3)
         .read_to_string(&mut value)
         .map_err(|error| AppError::config(error.to_string()))?;
+    let value = value
+        .strip_suffix("\r\n")
+        .or_else(|| value.strip_suffix('\n'))
+        .unwrap_or(&value);
     if value.len() as u64 > MAX_SECRET_BYTES {
         return Err(AppError::validation(format!(
             "connection string from stdin exceeds the {MAX_SECRET_BYTES}-byte limit"
         )));
     }
-    let value = value
-        .strip_suffix("\r\n")
-        .or_else(|| value.strip_suffix('\n'))
-        .unwrap_or(&value)
-        .to_owned();
     if value.is_empty() {
         return Err(AppError::validation(
             "connection string from stdin is empty",
@@ -648,7 +663,7 @@ fn read_secret(reader: &mut impl Read) -> Result<String, AppError> {
             "connection string from stdin must be exactly one non-empty line",
         ));
     }
-    Ok(value)
+    Ok(value.to_owned())
 }
 
 pub(crate) fn prompt_io<T>(result: io::Result<T>) -> Result<T, AppError> {
@@ -752,6 +767,11 @@ mod tests {
     fn piped_secrets_accept_one_line_and_trim_only_its_ending() {
         let mut input = io::Cursor::new(b"mongodb://h \r\n");
         assert_eq!(read_secret(&mut input).unwrap(), "mongodb://h ");
+        let limit = "x".repeat(64 * 1024);
+        for ending in ["", "\n", "\r\n"] {
+            let mut input = io::Cursor::new(format!("{limit}{ending}"));
+            assert_eq!(read_secret(&mut input).unwrap(), limit);
+        }
     }
 
     #[test]

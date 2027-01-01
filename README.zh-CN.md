@@ -101,6 +101,8 @@ mongodb-cli --profile prod doctor --output json
 | `security`（macOS） | 系统 `/usr/bin/security` 访问同一登录钥匙串，可按条目选择“始终允许”。 |
 | `file` | 配置文件旁的 `credentials.toml`，明文且仅当前用户可读，交互切换时需要确认。 |
 
+可通过 `auth login --uri-stdin` 传入单行长凭据。64 KiB 上限不计末尾的 LF 或 CRLF。如果超过 macOS `security` 命令的缓冲区，CLI 会通过原生接口写入同一个钥匙串条目，系统可能再次请求授权。
+
 更改 `credential-store` 会为新 profile 设置默认后端。已有账号保留原存储引用，可加 `--migrate` 迁移。迁移会逐项读回新凭据，统一保存引用后才清理源端；若出现待清理提示，重新执行同一条带 `--migrate` 的命令。回执包含 `data.credentialStore` 和 `data.migrated`。尚无已保存来源的账号可使用环境变量指定存储后端。 MongoDB 分别处理数据库连接串和 Atlas 服务账号，无敏感信息的连接串可保存在配置文件中。
 
 系统默认配置沿用既有的钥匙串服务和 `credentials.toml`。通过 `--config-file` 或 `MONGODB_CLI_CONFIG` 选择的自定义配置按完整路径隔离钥匙串和本地凭据文件，即使两个配置位于同目录且 profile 同名，也可分别登录和退出。复制、移动或重命名配置后会使用独立存储。升级前使用共享存储的自定义配置，需要逐个执行 `mongodb-cli --config-file PATH --profile NAME auth login` 重新保存含密钥的账号。Atlas 服务账号还需执行 `auth login --atlas`。旧共享凭据保留原样。Unix 下仅读取当前用户拥有、组和其他用户均无权限的普通文件。符号链接会被拒绝。

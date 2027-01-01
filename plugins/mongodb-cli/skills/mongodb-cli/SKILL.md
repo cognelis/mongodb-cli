@@ -3,7 +3,7 @@ name: mongodb-cli
 description: Load this before running any mongodb-cli command - it holds the profile rules (test vs production), page caps, and output shapes that --help lacks. Covers MongoDB databases, collections, documents (count, find, aggregate, export), schemas, indexes, explain plans, and guarded writes. Use it for MongoDB data questions and scripts; when the MongoDB MCP server is configured, prefer its tools.
 license: MIT
 metadata:
-  cli-version: 0.16.1
+  cli-version: 0.16.2
 ---
 
 # MongoDB CLI
@@ -173,6 +173,8 @@ For a non-interactive persistent setup, use `profile add`, then pipe the connect
 Never put a connection string in a command-line flag; the CLI deliberately provides no `--uri` option. Do not persist connection strings in repository files.
 
 If macOS keeps asking the user to approve keychain access, suggest `mongodb-cli config set credential-store security --migrate`: each entry is then approved once for `/usr/bin/security`, and CLI upgrades do not ask again. Moving credentials to a plain-text `file` store needs the user's own terminal; never set `MONGODB_CLI_CREDENTIAL_STORE` yourself. See `mongodb-cli-setup`.
+
+For long connection strings, have the user pipe a single line to `auth login --uri-stdin` from their secret manager. Very long values in the macOS `security` store may trigger an extra Keychain approval for the native write.
 
 As in mongosh and the MongoDB MCP server, a single-host `mongodb://` connection string without `replicaSet`, `directConnection`, or `loadBalanced` connects directly to that host. When `doctor` reports an unreachable replica set whose member names differ from the configured host, report that to the user instead of editing their connection string.
 

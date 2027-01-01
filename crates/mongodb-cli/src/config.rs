@@ -372,23 +372,24 @@ impl CredentialStore for SecurityCli {
         if value.contains(['\n', '\r']) {
             return Err("credentials must not contain line breaks".into());
         }
-        // `-w` without a value reads the secret twice from stdin, keeping it out of the process list.
-        let output = self.run(
-            &[
-                "add-generic-password",
-                "-U",
-                "-s",
-                &self.service,
-                "-a",
-                name,
-                "-w",
-            ],
-            Some(&format!("{value}\n{value}\n")),
-        )?;
-        if output.status.success() {
+        // The macOS -w prompt silently keeps only 128 bytes. Keep -X data on stdin.
+        validate_profile_name(name.strip_suffix("/atlas").unwrap_or(name))?;
+        let command = format!(
+            "add-generic-password -U -s {} -a {name} -X {}\n",
+            self.service,
+            hex_encode(value.as_bytes())
+        );
+        // security -i splits long lines. Write the same item through the native API instead.
+        if command.len() >= 4096 {
+            return SystemKeyring {
+                service: self.service.clone(),
+            }
+            .set(name, value);
+        }
+        if self.run(&["-i"], Some(&command))?.status.success() {
             Ok(())
         } else {
-            Err(Self::failure("store", &output))
+            Err("the macOS keychain could not store the credential".into())
         }
     }
 
@@ -586,14 +587,14 @@ fn credential_namespace(path: &Path) -> Result<CredentialNamespace, String> {
             .collect();
         ring::digest::digest(&ring::digest::SHA256, &wide)
     };
-    let hex = hex_digest(digest.as_ref());
+    let hex = hex_encode(digest.as_ref());
     Ok(CredentialNamespace {
         service: format!("{SERVICE}/{hex}"),
         file: path.with_file_name(format!(".{SERVICE}.credentials-{hex}.toml")),
     })
 }
 
-fn hex_digest(bytes: &[u8]) -> String {
+fn hex_encode(bytes: &[u8]) -> String {
     use std::fmt::Write;
     let mut result = String::with_capacity(2 * bytes.len());
     for byte in bytes {
@@ -1435,12 +1436,19 @@ mod tests {
         fs::write(&program,r#"#!/usr/bin/env python3
 import hashlib, json, pathlib, sys
 args=sys.argv[1:]
+if args == ['-i']:
+    line = sys.stdin.buffer.read()
+    assert len(line) < 4096 and line.count(b'\n') == 1
+    args = line.decode('ascii').split()
+    assert args[0] == 'add-generic-password' and '-U' in args and '-X' in args
 service,account=(args[args.index(k)+1] for k in ['-s','-a'])
 item=pathlib.Path(__file__).with_name(hashlib.sha256(json.dumps([service,account]).encode()).hexdigest())
 if args[0]=='add-generic-password':
-    first,second=sys.stdin.read().splitlines()
-    assert first==second
-    item.write_text(first)
+    if args[-1] == '-w':
+        item.write_bytes(sys.stdin.buffer.readline().rstrip(b'\n')[:128])
+    else:
+        assert sys.argv[1:] == ['-i']
+        item.write_bytes(bytes.fromhex(args[args.index('-X')+1]))
 elif not item.exists(): sys.exit(44)
 elif args[0]=='find-generic-password': print(item.read_text())
 elif args[0]=='delete-generic-password': item.unlink()
@@ -1460,12 +1468,20 @@ else: sys.exit(1)
             program,
         };
         for account in ["same", "same/atlas"] {
-            left.set(account, "private-one").unwrap();
+            let long = format!("mongodb://test:{}@localhost/db", "x%40".repeat(128));
+            left.set(account, "first").unwrap();
+            left.set(account, &long).unwrap();
             right.set(account, "private-two").unwrap();
-            assert_eq!(left.get(account).unwrap().as_deref(), Some("private-one"));
+            assert_eq!(left.get(account).unwrap(), Some(long));
             left.delete(account).unwrap();
             assert_eq!(left.get(account).unwrap(), None);
             assert_eq!(right.get(account).unwrap().as_deref(), Some("private-two"));
+        }
+        keyring::set_default_credential_builder(keyring::mock::default_credential_builder());
+        left.set("long", &"x".repeat(65536)).unwrap();
+        assert_eq!(left.get("long").unwrap(), None);
+        for invalid in ["invalid name", "bad\nname", "a -s other"] {
+            assert!(left.set(invalid, "test").is_err());
         }
     }
 

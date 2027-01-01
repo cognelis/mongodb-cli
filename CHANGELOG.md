@@ -5,6 +5,12 @@ User-visible changes are recorded here. Versions follow the project policy in
 
 ## [Unreleased]
 
+## [0.16.2] - 2027-01-01
+
+### Fixed
+
+- Preserve long connection strings in the macOS `security` store and when pasting at the hidden prompt. A trailing LF or CRLF no longer counts against the 64 KiB stdin limit. If an earlier login failed, run `auth login` again.
+
 ## [0.16.1] - 2026-12-22
 
 ### Fixed

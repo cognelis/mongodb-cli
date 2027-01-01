@@ -3,7 +3,7 @@ name: mongodb-cli-setup
 description: Set up the mongodb-cli executable - named profiles and their descriptions, read-only or read-write access, the credential store (keychain, security, or file, including repeated keychain prompts), Atlas credentials, Atlas Local in Docker, and doctor. For configuring the MongoDB MCP server, or when it is configured and mongodb-cli was not requested, use the official mongodb-mcp-setup skill.
 license: Apache-2.0
 metadata:
-  cli-version: 0.16.1
+  cli-version: 0.16.2
   version: "1.0.0"
 ---
 
@@ -312,6 +312,8 @@ Connection strings without secrets, such as local servers and Atlas Local deploy
 | `keychain` (default) | macOS Keychain, Windows Credential Manager, or the Linux Secret Service | Most setups. On macOS each entry trusts the binary that saved it, so every rebuilt or upgraded binary asks again |
 | `security` (macOS only) | The same login keychain, read through `/usr/bin/security` | The user is tired of keychain prompts: each entry asks once, choose Always Allow, and upgrades do not ask again |
 | `file` | `credentials.toml` beside the config file, owner-only but in plain text | Hosts without a usable keyring, or when no prompt is acceptable. Switching to it needs confirmation in an interactive terminal |
+
+For long connection strings, have the user pipe a single line to `auth login --uri-stdin` from their secret manager. Very long values in the macOS `security` store may trigger an extra Keychain approval for the native write.
 
 ```bash
 mongodb-cli config set credential-store security --migrate
